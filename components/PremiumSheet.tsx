@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { calcSheets, PAY_METHODS, sheetsByUnit, type CalcColumn, type CalcContract, type CalcSheet } from "@/lib/methoddoc/calc";
 import { calcWorkbook } from "@/lib/methoddoc/calc-xlsx";
 import { subSup } from "@/lib/methoddoc/render";
-import type { MethodSpec } from "@/lib/methoddoc/spec";
+import { yearTerm, yearTerms, type MethodSpec } from "@/lib/methoddoc/spec";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
 import { formulaHtml } from "./DocPreview";
 // 파이썬 창은 열 때만 받는다
@@ -107,7 +107,9 @@ export default function PremiumSheet({ spec, contract, setContract, onClose }: P
               {[...new Set([5e4, 1e5, 2e5, 3e5, 5e5, 1e6, calc.premium])].sort((a, b) => a - b).map((v) => <option key={v} value={v}>월 {v.toLocaleString("ko-KR")}원</option>)}
             </select>
           </> : <>
-          <select className="inp w-auto py-0.5 text-xs" value={contract.payYears} onChange={(e) => put("payYears", e.target.value)}>{[5, 10, 15, 20, 30].map((a) => <option key={a} value={a}>{a}년납</option>)}</select>
+          {yearTerms(spec).length
+            ? <select className="inp w-auto py-0.5 text-xs" aria-label="보험기간" value={yearTerm(spec, contract.payYears)} onChange={(e) => put("payYears", e.target.value)}>{yearTerms(spec).map((a) => <option key={a} value={a}>{a}년 만기 (전기납)</option>)}</select>
+            : <select className="inp w-auto py-0.5 text-xs" value={contract.payYears} onChange={(e) => put("payYears", e.target.value)}>{[5, 10, 15, 20, 30].map((a) => <option key={a} value={a}>{a}년납</option>)}</select>}
           <select className="inp w-auto py-0.5 text-xs" value={contract.freq} onChange={(e) => put("freq", e.target.value)}>{PAY_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           <select className="inp w-auto py-0.5 text-xs" value={contract.sumAssured ?? 1e8} title="보험가입금액 — 보장금액 = 가입금액 × 배수" onChange={(e) => put("sumAssured", e.target.value)}>
             {(SUM_ASSURED.some(([v]) => v === (contract.sumAssured ?? 1e8)) ? SUM_ASSURED : [...SUM_ASSURED, [contract.sumAssured ?? 1e8, `${(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원`] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -213,7 +215,7 @@ export default function PremiumSheet({ spec, contract, setContract, onClose }: P
                       <tr className="calc-sum-hi"><th>만기환급금</th><td>만기의 W × 기본보험료</td><td className="num">{won(sheet.maturity?.won ?? 0)}</td></tr>
                       <tr className="calc-sum-hi"><th>환급률</th><td>만기환급금 ÷ 납입보험료</td><td className="num">{((sheet.maturity?.ratio ?? 0) * 100).toFixed(1)}%</td></tr>
                     </> : <>
-                    <tr className="calc-sum-hi"><th>10만원당</th><td>G₁(6자리) × 100,000 을 원으로 반올림</td><td className="num">{sheet.per100k.toLocaleString("ko-KR")}</td></tr>
+                    <tr className="calc-sum-hi"><th>10만원당</th><td>{sheet.scalars.find((s) => s.sym === "G_10만")?.formula || "G₁(6자리) × 100,000 을 원으로 반올림"}</td><td className="num">{sheet.per100k.toLocaleString("ko-KR")}</td></tr>
                     <tr className="calc-sum-hi"><th>담보 보험료</th><td>10만원당 × (보장금액 {sheet.multiple !== undefined ? `= ${sheet.base === "premium" ? "정액 보장의 보험료" : "가입금액"} × ${sheet.multiple} ` : ""}÷ 100,000{sheet.amount ? ` = ${(sheet.amount / 1e5).toLocaleString("ko-KR")}` : ""}) · 10원 미만 버림</td><td className="num">{won(sheet.premium)}</td></tr>
                     </>}
                   </tbody>

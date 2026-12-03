@@ -9,7 +9,7 @@ import { amountLabel, benefitModels, comboModels, combosOf, daysLabel, eventCaus
 import { BASE_PREMIUM_DEFAULT, calcSheets, checkFormula, survivorTables, computeByPayMethod, computeSavings, computeSpec, PAY_METHODS, SAVINGS_SCENARIOS, SUM_ASSURED_DEFAULT, type CalcContract, type CalcResult, type CalcSheets, type SavingsResult } from "@/lib/methoddoc/calc";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
 import { subSup } from "@/lib/methoddoc/render";
-import { coverFields, coverTerms, endAgeLabel, MAIN_UNIT, RATE_ROLE_LABEL, unitNames, WHOLE_LIFE_AGE, type ComboSpec, type FormulaSpec, type MethodSpec, type RateRole, type Sex } from "@/lib/methoddoc/spec";
+import { coverFields, coverTerms, endAgeLabel, MAIN_UNIT, RATE_ROLE_LABEL, unitNames, WHOLE_LIFE_AGE, yearTerm, yearTerms, type ComboSpec, type FormulaSpec, type MethodSpec, type RateRole, type Sex } from "@/lib/methoddoc/spec";
 import { EXPENSE_PRESET } from "@/lib/samples";
 import { newRateId } from "@/lib/sheet";
 import { SECTION_OF } from "@/lib/snippets";
@@ -1360,6 +1360,8 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
   const bad = (re: RegExp) => general.find((x) => re.test(x));
   const status = (err: string | undefined, done: boolean, optional = false): Status => (err ? "error" : done ? "done" : optional ? "optional" : "editing");
   const sp = spec;
+  /** 가입 조건의 "N년만기" — 있으면 [산출 조건]의 보험기간을 그 가운데에서 고른다(전기납) */
+  const yts = yearTerms(sp);
   const noTable = rates.filter((r) => r.role !== "lapse" && noTableIds.includes(r.id)).map((r) => r.name);
   const nExp = list(raw.expenses).length;
   const sr = (raw.surrender ?? {}) as Obj, rs = (raw.reserve ?? {}) as Obj;
@@ -1642,6 +1644,13 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
           <select className="inp" value={calcOn.sex ?? "M"} onChange={(e) => setCalcOn({ ...calcOn, sex: e.target.value as Sex })}><option value="M">남</option><option value="F">여</option></select>
           <select className="inp" value={calcOn.age} onChange={(e) => setCalcOn({ ...calcOn, age: Number(e.target.value) })}>{[0, 20, 30, 40, 50, 60].map((a) => <option key={a} value={a}>{a}세</option>)}</select>
           {(() => {
+            // ponytail: N년만기 상품은 전기납만 고른다 — 단기납이 있는 N년만기 상품이 생기면 termYears 를 따로 두고 년납 콤보를 되살린다
+            if (yts.length)
+              return (
+                <select className="inp" aria-label="보험기간" value={yearTerm(sp, calcOn.payYears)} title="보험기간 — M01 가입 조건의 N년만기 가운데에서 고릅니다 (전기납)" onChange={(e) => setCalcOn({ ...calcOn, payYears: Number(e.target.value) })}>
+                  {yts.map((y) => <option key={y} value={y}>{y}년 만기 (전기납)</option>)}
+                </select>
+              );
             const cur = benAges.length === 1 ? benAges[0] : undefined;
             const opts = [...new Set([...unitTermAges(unit), ...(cur !== undefined ? [cur] : [])])].sort((a, b) => b - a);
             const name = `보험기간${units.length > 1 ? ` (${unit})` : ""}`;
@@ -1654,7 +1663,7 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
               </select>
             );
           })()}
-          <select className="inp" value={calcOn.payYears} onChange={(e) => setCalcOn({ ...calcOn, payYears: Number(e.target.value) })}>{[5, 10, 15, 20, 30].map((a) => <option key={a} value={a}>{a}년납</option>)}</select>
+          {!yts.length && <select className="inp" value={calcOn.payYears} onChange={(e) => setCalcOn({ ...calcOn, payYears: Number(e.target.value) })}>{[5, 10, 15, 20, 30].map((a) => <option key={a} value={a}>{a}년납</option>)}</select>}
           <select className="inp" value={calcOn.freq} onChange={(e) => setCalcOn({ ...calcOn, freq: Number(e.target.value) })}>{PAY_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           <select className="inp" value={sumAssured} title="보험가입금액 — 담보의 보장금액 = 가입금액 × 배수" onChange={(e) => setCalcOn({ ...calcOn, sumAssured: Number(e.target.value) })}>
             {(SUM_ASSURED.some(([v]) => v === sumAssured) ? SUM_ASSURED : [...SUM_ASSURED, [sumAssured, krw(sumAssured)] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}

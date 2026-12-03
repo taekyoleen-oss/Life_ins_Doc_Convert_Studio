@@ -6,7 +6,7 @@ import { pythonScript } from "@/lib/methoddoc/calc-py";
 import { calcWorkbook, workbookResults } from "@/lib/methoddoc/calc-xlsx";
 import { PAY_METHODS, sheetsByUnit, type CalcContract } from "@/lib/methoddoc/calc";
 import { subSup } from "@/lib/methoddoc/render";
-import type { MethodSpec } from "@/lib/methoddoc/spec";
+import { yearTerm, type MethodSpec } from "@/lib/methoddoc/spec";
 import { download } from "@/lib/export";
 import { readXlsxAll } from "@/lib/sheet";
 import { formulaHtml } from "./DocPreview";
@@ -136,7 +136,7 @@ export default function CalcFlow({ spec, contract, onClose }: { spec: MethodSpec
         <p className="fld-hint">
           계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {flow.savings
             ? `${contract.payYears}년 만기 · 월 기본보험료 ${(contract.basePremium ?? 300000).toLocaleString("ko-KR")}원`
-            : `${contract.payYears}년납 · ${PAY_METHODS.find(([k]) => k === contract.freq)?.[1] ?? ""} · 가입금액 ${(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원`} — 맨 위 [산출 조건]에서 고른 그대로입니다. 단계 {done}/{flow.cells.length} 실행됨.
+            : `${yearTerm(spec, contract.payYears) ?? contract.payYears}년납 · ${PAY_METHODS.find(([k]) => k === contract.freq)?.[1] ?? ""} · 가입금액 ${(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원`} — 맨 위 [산출 조건]에서 고른 그대로입니다. 단계 {done}/{flow.cells.length} 실행됨.
           <span className="flow-legend"><i className="flow-dot flow-idle" />실행 전 <i className="flow-dot flow-run" />실행 중 <i className="flow-dot flow-done" />파이썬으로 실행함 <i className="flow-dot flow-warn" />확인할 것 <i className="flow-dot flow-err" />오류 · 값이 갈림</span>
           {status && <b className="ml-2 text-amber-700">{status}</b>}
         </p>

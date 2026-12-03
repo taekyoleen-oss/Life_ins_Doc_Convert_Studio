@@ -16,10 +16,19 @@ const at = (payYears: number, freq: number) => computeSpec(spec, { sex: "M", age
 
 describe("생활비암보험", () => {
   it("보험기간 = 가입 조건의 N년만기 (전기납)", () => {
-    expect([10, 15, 20, 30].map((y) => [at(y, 12).benefits[0].n, at(y, 12).benefits[0].m])).toEqual([[10, 10], [15, 15], [20, 20], [15, 15]]);
+    expect([5, 10, 15, 20, 30].map((y) => [at(y, 12).benefits[0].n, at(y, 12).benefits[0].m])).toEqual([[15, 15], [10, 10], [15, 15], [20, 20], [15, 15]]);   // 후보에 없는 5 · 30년납 → 가운데 후보(15년)의 전기납
   });
   it("10만원당 보험료 (가상 위험률)", () => {
     expect([at(15, 1), at(15, 12), at(20, 12)].map((r) => [r.benefits[0].per100k, r.errors])).toEqual([[1073, []], [91, []], [77, []]]);   // 연납 15년 · 월납 15년(가입금액 1억 → 월 91,000원) · 월납 20년
+  });
+  it("10만원당 보험료는 G × 100,000 을 한 번만 반올림한다 — 여섯째 자리 반올림을 거치지 않는다(회사 엑셀과 같게, 조건의 식으로 덧씌움)", () => {
+    let differs = 0;
+    for (const sex of ["M", "F"] as const) for (const age of [20, 30, 40, 50, 60]) for (const payYears of [10, 15, 20]) for (const freq of [1, 12]) {
+      const b = computeSpec(spec, { sex, age, payYears, freq, sumAssured: 1e5 }).benefits[0];
+      expect(b.per100k, `${sex} ${age}세 ${payYears}년 k=${freq}`).toBe(Math.round(b.gross * 1e5));
+      if (Math.round(b.gross6 * 1e5) !== b.per100k) differs++;
+    }
+    expect(differs).toBeGreaterThan(0);                           // 두 규칙이 갈리는 점이 있어야 이 시험이 뜻이 있다
   });
   it("암 종류별 유지자를 보험금 식이 가져다 쓰고, 경고 없이 표를 세운다", () => {
     const sh = calcSheets(spec, { sex: "M", age: 40, payYears: 15, freq: 12, sumAssured: 1e8 }).sheets[0];

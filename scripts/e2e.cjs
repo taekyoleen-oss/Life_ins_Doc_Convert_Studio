@@ -1024,6 +1024,17 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("생활비암보험: 산출방법서에 암 종류 여섯 · 만기환급 · α_G, 산출 조건에 보험료",
     ["일반암", "주요암", "갑상선암", "기타피부암", "제자리암", "경계성종양", "만기환급"].every((x) => lcDoc.includes(x)) && /\d[\d,]*\s*원/.test(lcBar),
     ["일반암", "주요암", "갑상선암", "기타피부암", "제자리암", "경계성종양", "만기환급"].filter((x) => !lcDoc.includes(x)).join(" · ") + " | " + lcBar.slice(0, 160));
+  // 산출 조건 — 보험기간은 가입 조건의 N년만기 가운데에서 고른다(전기납). "100세 만기" 고정 칸 · 년납 콤보는 없다
+  const lcTerm = ".trial-bar select[aria-label=보험기간]";
+  const lcOpts = await lc.locator(`${lcTerm} option`).allTextContents();
+  ok("생활비암보험: 산출 조건의 보험기간 = 10·15·20년 만기 (전기납) — 년납 콤보 · 100세 만기 칸 없음",
+    lcOpts.join("|") === "10년 만기 (전기납)|15년 만기 (전기납)|20년 만기 (전기납)" && (await lc.inputValue(lcTerm)) === "20" && !/\d년납/.test(lcBar) && !lcBar.includes("100세 만기"),
+    `${lcOpts.join("|")} · ${lcBar.slice(0, 140)}`);
+  await lc.selectOption(lcTerm, "15");
+  await lc.waitForTimeout(500);
+  const lcBar15 = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
+  ok("생활비암보험: 15년 만기 → 10만원당 91 · 월 91,000원, 산출방법서에 10만원당 한 번 반올림 식",
+    /10만원당 91\s*원/.test(lcBar15) && lcBar15.includes("91,000") && lcDoc.includes("원 단위로 한 번 반올림"), lcBar15.slice(0, 160));
   await lc.close();
 
   ok("콘솔 오류 없음", errs.length === 0, errs.join(" | "));

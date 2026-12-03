@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calcPython, pythonScript, type PyCell } from "@/lib/methoddoc/calc-py";
 import type { CalcContract } from "@/lib/methoddoc/calc";
-import type { MethodSpec } from "@/lib/methoddoc/spec";
+import { yearTerm, type MethodSpec } from "@/lib/methoddoc/spec";
 
 /**
  * Python 일괄 산출 — 산출방법서의 식을 단계마다 주석을 단 파이썬 셀로 만들고, 브라우저 안에서 실제로 실행한다.
@@ -89,7 +89,7 @@ export default function PythonPanel({ spec, contract, onClose }: { spec: MethodS
           <button className="btn" onClick={download} title="셀을 한 파일(.py)로 — 바깥 파이썬으로 돌려도 같은 값">.py 내려받기</button>
           <button className="btn" onClick={onClose}>닫기</button>
         </header>
-        <p className="fld-hint">계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {contract.payYears}년납 · k={contract.freq} · 가입금액 {(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원 — 값은 계약·기초율·위험률뿐이고 나머지는 식입니다. {done}/{cells.length} 셀 실행됨.{status && <b className="ml-2 text-amber-700">{status}</b>}</p>
+        <p className="fld-hint">계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {yearTerm(spec, contract.payYears) ?? contract.payYears}년납 · k={contract.freq} · 가입금액 {(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원 — 값은 계약·기초율·위험률뿐이고 나머지는 식입니다. {done}/{cells.length} 셀 실행됨.{status && <b className="ml-2 text-amber-700">{status}</b>}</p>
         <div className="py-cells thin-scroll">
           {cells.map((c, i) => <Cell key={i} i={i} cell={c} run={runs[i]} onRun={() => runCell(i)} />)}
         </div>
