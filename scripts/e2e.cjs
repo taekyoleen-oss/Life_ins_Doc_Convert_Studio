@@ -886,7 +886,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const kept = await p.evaluate(() => ({ local: localStorage.getItem("life_ins_doc_convert_studio:anthropic-key"), yaml: localStorage.getItem("life_ins_doc_convert_studio:yaml") || "" }));
   ok("API 키는 이 창에만 — localStorage·조건 파일에 없음", kept.local === null && !kept.yaml.includes("sk-ant"));
 
-  // 20) 공유 화면 — 처음 여는 사람(저장된 작업 없음): 첫 화면 종신보험, [샘플] 메뉴는 종신보험 · 암보험 · 저축보험 셋
+  // 20) 공유 화면 — 처음 여는 사람(저장된 작업 없음): 첫 화면 종신보험, [샘플] 메뉴는 종신보험 · 암보험 · 저축보험 · 생활비암보험 넷
   const q = await b.newPage({ viewport: { width: 1500, height: 900 } });
   q.on("pageerror", (e) => errs.push("pageerror(공유) " + e.message));
   q.on("console", (m) => { if (m.type() === "error") errs.push("console(공유) " + m.text()); });
@@ -922,8 +922,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await q.keyboard.press("Escape");
   await q.click("summary:has-text('샘플')");
   const shared = await q.$$eval("details[open] .menu-list button", (bs) => bs.map((x) => x.textContent));
-  const sets = shared.filter((t) => t.startsWith("종신보험") || t.startsWith("암보험") || t.startsWith("암진단") || t.startsWith("2대") || t.startsWith("입원") || t.startsWith("수술") || t.startsWith("보험료납입") || t.startsWith("저축보험"));
-  ok("공유 화면: [샘플] 메뉴는 종신보험 · 암보험 · 저축보험 셋뿐", sets.length === 3 && sets[0].startsWith("종신보험 (") && sets[1].startsWith("암보험 (") && sets[2].startsWith("저축보험 ("), sets.join(" / "));
+  const sets = shared.filter((t) => t.startsWith("종신보험") || t.startsWith("암보험") || t.startsWith("암진단") || t.startsWith("2대") || t.startsWith("입원") || t.startsWith("수술") || t.startsWith("보험료납입") || t.startsWith("저축보험") || t.startsWith("생활비암"));
+  ok("공유 화면: [샘플] 메뉴는 종신보험 · 암보험 · 저축보험 · 생활비암보험 넷뿐", sets.length === 4 && sets[0].startsWith("종신보험 (") && sets[1].startsWith("암보험 (") && sets[2].startsWith("저축보험 (") && sets[3].startsWith("생활비암보험 ("), sets.join(" / "));
   await q.click("details[open] .menu-list button:has-text('암보험 (')");
   await q.waitForTimeout(800);
   await checkCancerDoc();
@@ -1011,6 +1011,20 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("적립형: 적립액 계산 창 — 예시 탭 셋 · 열에 유지자 l · 보험금 C · M 과 AV · W · 환급률", svTabs.length === 3 && ["C", "M", "AV", "환급률", "P적립"].every((x) => svHead.includes(x)) && svHead.includes("유지자수"), `${svTabs.length} · ${svHead.slice(0, 160)}`);
   await sv.screenshot({ path: `${OUT}/s15_savings.png` });
   await sv.close();
+
+  // 22) 생활비암보험 — 암 종류별 유지자 여덟(lx(1) ~ lx(8)) · 보험기간 = 가입 조건의 N년만기 · 산출 조건에 보험료
+  const lc = await b.newPage({ viewport: { width: 1500, height: 900 } });
+  lc.on("pageerror", (e) => errs.push("pageerror " + e.message));
+  lc.on("console", (m) => { if (m.type() === "error") errs.push("console " + m.text()); });
+  await lc.goto("http://localhost:3217/?sample=livingCancer", { waitUntil: "networkidle" });
+  await lc.waitForFunction(() => document.querySelector(".doc-body h1")?.textContent.includes("생활비암보험"));
+  await lc.waitForTimeout(900);
+  const lcDoc = await lc.textContent(".doc-body");
+  const lcBar = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
+  ok("생활비암보험: 산출방법서에 암 종류 여섯 · 만기환급 · α_G, 산출 조건에 보험료",
+    ["일반암", "주요암", "갑상선암", "기타피부암", "제자리암", "경계성종양", "만기환급"].every((x) => lcDoc.includes(x)) && /\d[\d,]*\s*원/.test(lcBar),
+    ["일반암", "주요암", "갑상선암", "기타피부암", "제자리암", "경계성종양", "만기환급"].filter((x) => !lcDoc.includes(x)).join(" · ") + " | " + lcBar.slice(0, 160));
+  await lc.close();
 
   ok("콘솔 오류 없음", errs.length === 0, errs.join(" | "));
   fs.writeFileSync(`${OUT}/e2e.txt`, log.join("\n"), "utf8");

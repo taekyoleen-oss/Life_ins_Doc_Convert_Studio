@@ -169,11 +169,15 @@ export function autoMap(sheet: Sheet, rates: Pick<RateRef, "id" | "name">[]): Co
     const v = sheet.rows.map((r) => cellNum(r[0] ?? ""));
     if (v.length && v.every((x, i) => x !== null && Number.isInteger(x) && x >= 0 && x <= 130 && (i === 0 || x >= v[i - 1]!))) age = 0;
   }
+  const exact = (r: Pick<RateRef, "id" | "name">, key: string) => norm(r.id) === key || norm(r.name) === key;
+  const keys = sheet.head.map((h) => norm(baseName(h)));
+  // 이름이 꼭 맞는 열이 있는 위험률은 부분 일치로 잇지 않는다 — "일반암 발생률" 열이 암발생률에 붙지 않게
+  const loose = rates.filter((r) => !keys.some((k) => exact(r, k)));
   return sheet.head.map((h, i): ColMap => {
     if (i === age) return { to: "age" };
-    const key = norm(baseName(h));
-    const hit = rates.find((r) => norm(r.id) === key || norm(r.name) === key)
-      ?? (key.length >= 2 ? rates.find((r) => norm(r.name).includes(key) || key.includes(norm(r.name))) : undefined);
+    const key = keys[i];
+    const hit = rates.find((r) => exact(r, key))
+      ?? (key.length >= 2 ? loose.find((r) => norm(r.name).includes(key) || key.includes(norm(r.name))) : undefined);
     return hit ? { to: "rate", rateId: hit.id, ...(sexOf(h) ? { sex: sexOf(h) } : {}) } : { to: "skip" };
   });
 }

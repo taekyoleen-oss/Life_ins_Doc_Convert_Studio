@@ -471,9 +471,128 @@ savings:                  # 적립형 — 표준 식(유지자 · 보험금 · �
   deductRatio: 20%        # 해약공제 = 기본보험료 × 20% × (7 − t)/7
   deductYears: 7
 ` },
+  { id: "livingCancer", label: "생활비암보험 (갱신형 · 암 종류별)", hint: "일반암 · 주요암 생활비 · 소액암을 한 보장으로 — 암 종류마다 유지자 · 50% 장해·일반암 납입면제 · 90일 면책 · 2년 50% 삭감 · 만기환급 10% · 10·15·20년 전기납", yaml: `# 산출방법서 조건 — 생활비암보험 (갱신형 · 15년 만기 전기납 기준)
+# 일반암 · 주요암 진단과 소액암(갑상선암 · 기타피부암 · 제자리암 · 경계성종양)을 한 보장으로 묶는다.
+# 암 종류마다 그 암이 아직 안 생긴 유지자(lx(3) ~ lx(8))가 따로 있고, 보험금 식이 그 유지자들을 함께 가져다 쓴다.
+# 납입자는 50% 이상 장해 · 일반암 진단 시 납입면제(lx(2)). 사망률은 쓰지 않는다. 만기에는 가입금액의 10% 를 돌려준다.
+# 상품·회사는 가상이고 위험률 값도 가상이다(암발생률에 고정 비율을 곱한 값).
+meta:
+  productName: 생활비암보험
+  kind: 갱신형(만기환급 10%)
+product:
+  category: 생명보험 / 건강(암)
+  types: [갱신형]
+  terms:
+    - { term: 10년만기, pay: 전기납, age: 만20세 ~ 60세 }
+    - { term: 15년만기, pay: 전기납, age: 만20세 ~ 60세 }
+    - { term: 20년만기, pay: 전기납, age: 만20세 ~ 60세 }
+  payFreqs: [월납, 연납]
+  sumLimit: 1천만원 ~ 5천만원
+  renewal: 10·15·20년 갱신 (최대 100세)
+basis:
+  interest: 3.25%
+  standardInterest: 2.5%
+rates:                # 사망률 없음 — 암은 종류마다 따로 발생률을 둔다
+  - id: rh
+    name: 50% 이상 장해율
+    role: waiver      # 납입면제 사유 — 보험금은 없다
+    source: 경험생명표(가상) 50%이상 장해율 (80% 이상 장해율 × 1.8)
+  - id: cg
+    name: 일반암 발생률
+    role: incidence
+    source: 경험생명표(가상) 일반암 발생률 (암발생률 × 0.78 — 갑상선암·기타피부암 제외)
+  - id: cm
+    name: 주요암 발생률
+    role: incidence
+    source: 경험생명표(가상) 주요암 발생률 (암발생률 × 0.7 — 유방·생식기암, 갑상선암, 기타피부암 제외)
+  - id: ct
+    name: 갑상선암 발생률
+    role: incidence
+    source: 경험생명표(가상) 갑상선암 발생률 (암발생률 × 0.2)
+  - id: ck
+    name: 기타피부암 발생률
+    role: incidence
+    source: 경험생명표(가상) 기타피부암 발생률 (암발생률 × 0.02)
+  - id: ci
+    name: 제자리암 발생률
+    role: incidence
+    source: 경험생명표(가상) 제자리암 발생률 (암발생률 × 0.015)
+  - id: cb
+    name: 경계성종양 발생률
+    role: incidence
+    source: 경험생명표(가상) 경계성종양 발생률 (암발생률 × 0.025)
+expenses:             # 신계약비는 연납 영업보험료의 100% (α_G) — 해약공제에는 기준연납순보험료의 100%
+  - { group: 계약체결비용, symbol: α_G, basis: 연납 영업보험료, rate: 100%, phase: 초년도 }
+  - { group: 계약관리비용, symbol: β_S, basis: 매년 보험가입금액, rate: 0.5/1000, phase: 납입중 }
+  - { group: 계약관리비용, symbol: β_G, basis: 영업보험료, rate: 12%, phase: 납입중 }
+  - { group: 수금비용, symbol: γ, basis: 영업보험료, rate: 4% }
+survivors:
+  - id: s1            # lx(1) 보장 대상 — 빠지는 사유 없음(만기환급금의 대상)
+    exitRateIds: []
+  - id: s2            # lx(2) 납입자 — 50% 이상 장해 · 일반암이면 이후 납입면제
+    exitRateIds: [rh, cg]
+    payFor: [주계약]
+  - { id: s3, exitRateIds: [cg] }   # lx(3) 일반암 아닌 유지자
+  - { id: s4, exitRateIds: [cm] }   # lx(4) 주요암 아닌 유지자
+  - { id: s5, exitRateIds: [ct] }   # lx(5) 갑상선암 아닌 유지자
+  - { id: s6, exitRateIds: [ck] }   # lx(6) 기타피부암 아닌 유지자
+  - { id: s7, exitRateIds: [ci] }   # lx(7) 제자리암 아닌 유지자
+  - { id: s8, exitRateIds: [cb] }   # lx(8) 경계성종양 아닌 유지자
+benefits:
+  - id: b1
+    name: 암 진단 · 생활비
+    role: incidence
+    multiple: 1
+    endAge: 100       # 갱신 최대 100세 — 보험기간은 가입 조건의 N년만기(전기납)
+    waitDays: 90
+    reduceDays: 730   # 2년 50% 삭감
+    reduceRatio: 0.5
+    survivorId: s1
+    exitRateIds: []
+surrender:
+  deductionYears: 7
+  notes:
+    - 해약공제 기준 신계약비는 기준연납순보험료의 100% 로 한다(표준이율 신계약비와 견주지 않는다).
+reserve:
+  notes:
+    - 연중 보간은 하지 않고 연말 기준으로 산출한다.
+formulas:
+  - section: 보험금
+    label: 보험금 — 암 진단 · 생활비
+    note: 암 종류마다 진단 확정 시 한 번 지급하고, 만기까지 살아 있으면 가입금액의 10% 를 돌려준다.
+    text: |-
+      대상자수 — lx(1) 보장 대상 을 가져다 쓴다
+      l_{x+t} = l^{(1)}_{x+t}
+      D_{x+t} = D^{(1)}_{x+t}
+      N_{x+t} = N^{(1)}_{x+t}
+      보험료 납입 — 유지자 lx(2) (주계약 [납입])
+      D′_{x+t} = D^{(2)}_{x+t}
+      N′_{x+t} = N^{(2)}_{x+t}
+      일반암 · 주요암 — 90일 면책, 2년 안 50% 삭감
+      S^{(일반)}_t = if( t = 0, 0.75 × 0.5, if( t = 1, 0.5, 1 ) )
+      소액암 — 2년 안 50% 삭감
+      S^{(소액)}_t = if( t < 2, 0.5, 1 )
+      급부 현가 — 일반암 0.4 · 주요암 생활비 0.6 · 소액암 넷 0.1
+      C_{x+t} = [ 0.4·S^{(일반)}_t·l^{(3)}_{x+t}·cg_{x+t} + 0.6·S^{(일반)}_t·l^{(4)}_{x+t}·cm_{x+t} + 0.1·S^{(소액)}_t·( l^{(5)}_{x+t}·ct_{x+t} + l^{(6)}_{x+t}·ck_{x+t} + l^{(7)}_{x+t}·ci_{x+t} + l^{(8)}_{x+t}·cb_{x+t} ) ]·v^{t+½}
+      보험금 현가의 누계 — 만기환급금(가입금액의 10%) 포함
+      M_{x+t} = Σ_{u=t}^{n−1} C_{x+u} + 0.1·D_{x+n}
+      보험금 현가 (PVB)
+      PVB = M_x
+  - section: 순보험료 및 영업보험료
+    label: 기준연납순보험료
+    text: P_base = PVB / ( N′_x − N′_{x+min(m,20)} )
+  - section: 순보험료 및 영업보험료
+    label: 영업보험료
+    note: α_G 는 연납 영업보험료 기준 신계약비(초년도에 한 번).
+    text: G = ( P + β_S/k ) / ( 1 − β_G − γ − α_G·k·D′_x/N* )
+  - section: 해지환급금의 계산에 관한 사항
+    label: 해약공제 기준 신계약비
+    note: 표준이율 신계약비와 견주지 않고 기준연납순보험료에 α_G 를 곱한다.
+    text: α^{공제} = α_G·P_base
+` },
 ];
 
 /** 공유·시험용으로 [샘플] 메뉴에 보이는 것 — 나머지는 코드·시험에만 두고 하나씩 늘린다(주소 ?all 이면 모두, ?sample=<id> 로 바로 연다) */
-export const SHARED_SAMPLE_IDS = ["whole", "cancerPlan", "savings"];
+export const SHARED_SAMPLE_IDS = ["whole", "cancerPlan", "savings", "livingCancer"];
 /** 첫 화면에 여는 상품 — 종신보험(사용자 결정 2026-10-06 — 하루 동안 암보험이었다가 되돌림) */
 export const START_SAMPLE_ID = "whole";
