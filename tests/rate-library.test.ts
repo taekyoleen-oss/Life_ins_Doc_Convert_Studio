@@ -10,9 +10,9 @@ import { SAMPLES } from "@/lib/samples";
  * 고른 항목 → 남·여 열로 표에 이어 붙이고(mergeColumns) 조건 위험률에 잇는다.
  */
 describe("기본 위험률 모음", () => {
-  it("공개 기본 위험률 — 사망률·80% 장해율·암·뇌출혈·급성심근경색증·암입원·암수술·생활비암(50% 장해·암 종류별), 모두 남·여 한 항목 · 근거는 가상", () => {
+  it("공개 기본 위험률 — 사망률·80% 장해율·암·뇌출혈·급성심근경색증·암입원·암수술·생활비암(50% 장해·암 종류별 발생비율·주요암 발생후 사망률), 모두 남·여 한 항목 · 근거는 가상", () => {
     const items = libraryItems(null).filter((x) => !x.private);
-    expect(items.map((x) => x.name)).toEqual(["사망률", "80% 이상 장해율", "암발생률", "뇌출혈 발생률", "급성심근경색증 발생률", "암입원율", "암수술률", "50% 이상 장해율", "일반암 발생률", "주요암 발생률", "갑상선암 발생률", "기타피부암 발생률", "제자리암 발생률", "경계성종양 발생률"]);
+    expect(items.map((x) => x.name)).toEqual(["사망률", "80% 이상 장해율", "암발생률", "뇌출혈 발생률", "급성심근경색증 발생률", "암입원율", "암수술률", "50% 이상 장해율", "유방암·남녀생식기암 발생비율", "갑상선암 발생비율", "기타피부암 발생비율", "대장점막내암 발생비율", ...Array.from({ length: 9 }, (_, k) => `주요암 발생후 사망률 경과${k}년`)]);
     for (const it of items) expect(it.source).toMatch(/경험생명표\(가상\)/);
     for (const it of items) { expect(it.M && it.F).toBeTruthy(); expect(itemColumns(it).map((c) => c.head)).toEqual([`${it.name}(남)`, `${it.name}(여)`]); }
   });

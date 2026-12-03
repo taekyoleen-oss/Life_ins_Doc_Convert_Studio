@@ -1374,7 +1374,7 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
 
   // 위험률 합성 — 조건에 적힌 것 + 유지자·보험금에서 만들어지는 것. 고치면 모두 조건에 적어 기호(차례)가 그대로 남게 한다
   const comboRows = (): ComboSpec[] => combosOf(sp).map((c) => ({ ...c, rateIds: [...c.rateIds] }));
-  const comboYaml = (rows: ComboSpec[]): YamlEdit => ({ path: ["combos"], value: rows.length ? rows.map((c) => (c.name ? { id: c.id, name: c.name, rateIds: c.rateIds } : { id: c.id, rateIds: c.rateIds })) : undefined });
+  const comboYaml = (rows: ComboSpec[]): YamlEdit => ({ path: ["combos"], value: rows.length ? rows.map((c) => ({ id: c.id, ...(c.name ? { name: c.name } : {}), rateIds: c.rateIds, ...(c.formula ? { formula: c.formula } : {}) })) : undefined });
   const keepCombos = (): YamlEdit[] => (combosOf(sp).length !== (sp.combos?.length ?? 0) ? [comboYaml(comboRows())] : []);
   const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
   const comboUsers = (c: ComboModel) => [...survs.filter((x) => x.combo?.combo.id === c.id).map((x) => `lx(${x.k})`),

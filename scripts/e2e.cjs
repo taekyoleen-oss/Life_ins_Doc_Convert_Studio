@@ -914,9 +914,9 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   };
   await q.click("summary:has-text('내보내기')");
   const expItems = await q.$$eval("details[open] .menu-list button", (bs) => bs.map((x) => [x.textContent.replace(x.querySelector("small")?.textContent ?? "", "").trim(), x.disabled || !!x.closest("fieldset:disabled")]));
-  ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 고친 산출방법서 반영이 먼저, 나머지 다섯은 추가기능(개발중)으로 비활성",
-    JSON.stringify(expItems.slice(0, 6).map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "고친 산출방법서 반영…"]) && expItems.slice(0, 6).every((x) => !x[1])
-    && expItems.length === 11 && expItems.slice(6).every((x) => x[1]) && (await q.textContent("details[open] .menu-list")).includes("추가기능 (개발중)"), JSON.stringify(expItems));
+  ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 고친 산출방법서 반영 · 자유설계보험으로 보내기가 먼저, 나머지 넷은 추가기능(개발중)으로 비활성",
+    JSON.stringify(expItems.slice(0, 7).map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "고친 산출방법서 반영…", "자유설계보험으로 보내기 — MethodSpec .json"]) && expItems.slice(0, 7).every((x) => !x[1])
+    && expItems.length === 11 && expItems.slice(7).every((x) => x[1]) && (await q.textContent("details[open] .menu-list")).includes("추가기능 (개발중)"), JSON.stringify(expItems));
   ok("공유 화면: 머리에 [산출 흐름] · [설정 ▾]", (await q.locator("header > button", { hasText: /^산출 흐름$/ }).count()) === 1 && (await q.locator("header summary", { hasText: "설정" }).count()) === 1);
   ok("[열기] 는 [불러오기]", (await q.locator("header > button.btn-primary", { hasText: /^불러오기$/ }).count()) === 1 && (await q.locator("header button", { hasText: /^열기$/ }).count()) === 0);
   await q.keyboard.press("Escape");
@@ -1012,7 +1012,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await sv.screenshot({ path: `${OUT}/s15_savings.png` });
   await sv.close();
 
-  // 22) 생활비암보험 — 암 종류별 유지자 여덟(lx(1) ~ lx(8)) · 보험기간 = 가입 조건의 N년만기 · 산출 조건에 보험료
+  // 22) 생활비암보험 — 주요암 생활비(5년 확정 + 6 ~ 10년차 주요암 발생후 사망률) · 보험기간 = 가입 조건의 N년만기 · 산출 조건에 보험료
   const lc = await b.newPage({ viewport: { width: 1500, height: 900 } });
   lc.on("pageerror", (e) => errs.push("pageerror " + e.message));
   lc.on("console", (m) => { if (m.type() === "error") errs.push("console " + m.text()); });
@@ -1021,9 +1021,10 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await lc.waitForTimeout(900);
   const lcDoc = await lc.textContent(".doc-body");
   const lcBar = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
-  ok("생활비암보험: 산출방법서에 암 종류 여섯 · 만기환급 · α_G, 산출 조건에 보험료",
-    ["일반암", "주요암", "갑상선암", "기타피부암", "제자리암", "경계성종양", "만기환급"].every((x) => lcDoc.includes(x)) && /\d[\d,]*\s*원/.test(lcBar),
-    ["일반암", "주요암", "갑상선암", "기타피부암", "제자리암", "경계성종양", "만기환급"].filter((x) => !lcDoc.includes(x)).join(" · ") + " | " + lcBar.slice(0, 160));
+  const lcWords = ["주요암", "갑상선암", "기타피부암", "대장점막내암", "주요암 발생후 사망률", "건강관리자금"];
+  ok("생활비암보험: 산출방법서에 주요암 · 제외 암 · 주요암 발생후 사망률 · 건강관리자금, 산출 조건에 보험료",
+    lcWords.every((x) => lcDoc.includes(x)) && /\d[\d,]*\s*원/.test(lcBar),
+    lcWords.filter((x) => !lcDoc.includes(x)).join(" · ") + " | " + lcBar.slice(0, 160));
   // 산출 조건 — 보험기간은 가입 조건의 N년만기 가운데에서 고른다(전기납). "100세 만기" 고정 칸 · 년납 콤보는 없다
   const lcTerm = ".trial-bar select[aria-label=보험기간]";
   const lcOpts = await lc.locator(`${lcTerm} option`).allTextContents();
@@ -1033,8 +1034,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await lc.selectOption(lcTerm, "15");
   await lc.waitForTimeout(500);
   const lcBar15 = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
-  ok("생활비암보험: 15년 만기 → 10만원당 91 · 월 91,000원, 산출방법서에 10만원당 한 번 반올림 식",
-    /10만원당 91\s*원/.test(lcBar15) && lcBar15.includes("91,000") && lcDoc.includes("원 단위로 한 번 반올림"), lcBar15.slice(0, 160));
+  ok("생활비암보험: 15년 만기 → 10만원당 423 · 월 423,000원, 산출방법서에 10만원당 한 번 반올림 식",
+    /10만원당 423\s*원/.test(lcBar15) && lcBar15.includes("423,000") && lcDoc.includes("원 단위로 한 번 반올림"), lcBar15.slice(0, 160));
   await lc.close();
 
   ok("콘솔 오류 없음", errs.length === 0, errs.join(" | "));

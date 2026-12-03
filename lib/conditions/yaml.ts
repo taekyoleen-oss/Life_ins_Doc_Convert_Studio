@@ -68,7 +68,7 @@ export function yamlView(spec: MethodSpec): Record<string, unknown> {
       times: e.times !== undefined ? `${e.times}배` : undefined,
       phase: e.phase,
     })),
-    combos: spec.combos?.length ? spec.combos.map((x) => clean({ id: x.id, name: x.name, rateIds: x.rateIds })) : undefined,
+    combos: spec.combos?.length ? spec.combos.map((x) => clean({ id: x.id, name: x.name, rateIds: x.rateIds, formula: x.formula })) : undefined,
     survivors: spec.survivors?.length ? spec.survivors.map((x) => clean({ id: x.id, name: x.name, unit: x.unit, exitRateIds: x.exitRateIds, payFor: x.payFor })) : undefined,
     benefits: spec.benefits.map((x) => clean({
       id: x.id, name: x.name, unit: x.unit, role: x.role, trigger: x.trigger, multiple: x.multiple, base: x.base, amount: x.amount, endAge: x.endAge,
@@ -228,6 +228,7 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
   // 위험률 합성 — 유지자의 대상 위험률 · 보험금의 급부 위험률(rateId)이 가져다 쓴다
   const combos = arr(raw.combos).map(obj).map((x, i): ComboSpec => ({
     id: str(x.id) ?? `c${i + 1}`, ...(str(x.name) ? { name: str(x.name) } : {}), rateIds: arr(x.rateIds).map(str).filter((s): s is string => !!s),
+    ...(str(x.formula) ? { formula: str(x.formula) } : {}),
   }));
   if (combos.length) spec.combos = combos;
   for (const c of combos) for (const id of c.rateIds) if (!spec.rates.some((r) => r.id === id)) errors.push({ line: 0, message: `위험률 합성 "${c.id}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
@@ -449,7 +450,7 @@ export function mergeSpec(current: MethodSpec, parsed: MethodSpec, evidence: Evi
   // 위험률 합성 — 갱신한 유지자·보험금에서 만들어지는 것까지 펼쳐 견준다(적지 않아도 같은 합성이면 바뀐 게 아니다)
   if (took.has("combos") || (opt.standard && took.has("survivors"))) {
     const next = parsed.combos?.map((x) => ({ ...x, rateIds: x.rateIds.map((id) => idMap.get(id) ?? id) }));
-    const view = (s: MethodSpec) => JSON.stringify(combosOf(s).map((c) => [c.id, c.name ?? "", [...c.rateIds].sort()]));
+    const view = (s: MethodSpec) => JSON.stringify(combosOf(s).map((c) => [c.id, c.name ?? "", [...c.rateIds].sort(), normFormula(c.formula ?? "")]));
     if (view({ ...out, combos: next }) !== view(out)) {
       changes.push(`combos: 위험률 합성 ${combosOf(out).length}개 → ${combosOf({ ...out, combos: next }).length}개 갱신`);
       out.combos = next;

@@ -171,7 +171,7 @@ export function autoMap(sheet: Sheet, rates: Pick<RateRef, "id" | "name">[]): Co
   }
   const exact = (r: Pick<RateRef, "id" | "name">, key: string) => norm(r.id) === key || norm(r.name) === key;
   const keys = sheet.head.map((h) => norm(baseName(h)));
-  // 이름이 꼭 맞는 열이 있는 위험률은 부분 일치로 잇지 않는다 — "일반암 발생률" 열이 암발생률에 붙지 않게
+  // 이름이 꼭 맞는 열이 있는 위험률은 부분 일치로 잇지 않는다 — "주요암 발생후 사망률 경과0년" 에 사망률 열이 붙지 않게
   const loose = rates.filter((r) => !keys.some((k) => exact(r, k)));
   return sheet.head.map((h, i): ColMap => {
     if (i === age) return { to: "age" };

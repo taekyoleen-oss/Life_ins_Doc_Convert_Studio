@@ -54,6 +54,22 @@ describe("위험률 합성", () => {
       expect(per100k(r.spec)).toEqual(per100k(named));
     });
   }
+
+  // 결합 규칙(곱 · 사망과 겹침 절반) 대신 식을 적은 합성 — 생활비암보험의 주요암 발생률처럼 규칙으로 못 적는 것
+  const own: MethodSpec = { ...spec, combos: [{ id: "c1", rateIds: ["q", "r80"], formula: "min( 1, 2·q_{x+t} + r80_{x+t} )" }, { id: "c2", rateIds: ["q", "rc"] }, { id: "c3", rateIds: ["q", "r80", "rc"] }] };
+  it("식을 적은 합성은 그 식 한 줄이고, 계산도 그 식으로 한다", () => {
+    const blocks = renderMethodDoc(withFormulas(own)).flatMap((s) => s.blocks);
+    const tab = blocks.find((b) => b.t === "table" && b.head.join("|") === "기호|이름|식");
+    expect(tab?.t === "table" && tab.rows.map((r) => r[2])[0]).toBe("Q^{(1)}_{x+t} = min( 1, 2·q_{x+t} + r80_{x+t} )");
+    expect(per100k(own)[0]).not.toEqual(per100k(spec)[0]);
+  });
+  for (const [fmt, make] of FORMATS) {
+    it(`식을 적은 합성이 되읽어도 남는다(규칙대로인 합성은 식을 달지 않는다) — ${fmt}`, async () => {
+      const r = parseMethodDoc(await make(own));
+      expect(r.spec.combos?.map((c) => c.formula)).toEqual(["min( 1, 2·q_{x+t} + r80_{x+t} )", undefined, undefined]);
+      expect(per100k(r.spec)).toEqual(per100k(own));
+    });
+  }
 });
 
 describe("특약은 주계약 아래 따로 · 위험률 기호는 M04 표의 기호", () => {

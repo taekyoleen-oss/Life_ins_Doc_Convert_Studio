@@ -104,7 +104,7 @@ describe("한글(.hwpx) 산출방법서 — 쓰기 · 되읽기", () => {
         expect(t[0].split("<hp:tc ").length - 1).toBe(Number(t[1]) * Number(t[2]));
       }
       expect(sec).toMatch(/<hp:equation\b[^>]*>[\s\S]*?<hp:script[^>]*>[^<]+<\/hp:script>/);   // 식 줄은 한글 수식 개체
-    });
+    }, 30000);   // 생활비암보험은 별첨 위험률 표가 커서(42열) 시험을 한꺼번에 돌리면 5초를 넘는다
 
     it(`${id} — 되읽으면 Word 로 읽은 것과 문단 · 표가 글자까지 같다`, async () => {
       const h = await extractHwpx(bytes), w = await extractDocx(docToDocx(sections, docTitle(full), { guide: ["작성 안내 한 줄"] }));

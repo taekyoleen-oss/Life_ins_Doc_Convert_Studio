@@ -158,7 +158,7 @@ function slots(current: MethodSpec, next: MethodSpec): Slot[] {
     if (same(a, b)) return;
     out.push({ id: `survivors.${b.id}`, group: "유지자", label: sno(b.id), before: stext(a), after: stext(b), kind: "고침", apply: (o) => { o.survivors = o.survivors?.map((x) => (x.id === b.id ? clone(b) : x)); } });
   });
-  const ctext = (x: NonNullable<MethodSpec["combos"]>[number]) => `${x.name ? `${x.name} — ` : ""}${rnames(x.rateIds)}`;
+  const ctext = (x: NonNullable<MethodSpec["combos"]>[number]) => `${x.name ? `${x.name} — ` : ""}${rnames(x.rateIds)}${x.formula ? ` — 식 ${x.formula}` : ""}`;
   list((s) => s.combos, (s, v) => { s.combos = v; }, (x) => x.id, (x) => ({ id: `combos.${x.id}`, group: "유지자", label: `위험률 합성 (${x.id.replace(/^c/, "")})`, text: ctext(x) }), (a, b) => {
     if (same(a, b)) return;
     out.push({ id: `combos.${b.id}`, group: "유지자", label: `위험률 합성 (${b.id.replace(/^c/, "")})`, before: ctext(a), after: ctext(b), kind: "고침", apply: (o) => { o.combos = o.combos?.map((x) => (x.id === b.id ? clone(b) : x)); } });

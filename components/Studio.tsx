@@ -483,7 +483,7 @@ export default function Studio() {
     if (!id || id === from) return;
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(id)) { setToast({ text: `기호 "${id}" 는 쓸 수 없습니다 — 영문자로 시작하는 영문·숫자로 적으세요(예: rc · r80)`, kind: "err" }); return; }
     if (specT.rates.some((r) => r.id === id)) { setToast({ text: `기호 "${id}" 는 이미 다른 위험률이 씁니다`, kind: "err" }); return; }
-    const raw = parseDocument(yaml).toJS() as { rates?: { id?: unknown }[]; benefits?: { rateId?: unknown; exitRateIds?: unknown[] }[]; survivors?: { exitRateIds?: unknown[] }[]; combos?: { rateIds?: unknown[] }[]; basis?: { waiverRateIds?: unknown[] } } | null;
+    const raw = parseDocument(yaml).toJS() as { rates?: { id?: unknown }[]; benefits?: { rateId?: unknown; exitRateIds?: unknown[] }[]; survivors?: { exitRateIds?: unknown[] }[]; combos?: { rateIds?: unknown[]; formula?: unknown }[]; basis?: { waiverRateIds?: unknown[] } } | null;
     const swap = (list?: unknown[]) => (list ?? []).map((x) => (String(x) === from ? id : x));
     const has = (list?: unknown[]) => (list ?? []).some((x) => String(x) === from);
     const edits: YamlEdit[] = [];
@@ -493,7 +493,13 @@ export default function Studio() {
       if (has(b?.exitRateIds)) edits.push({ path: ["benefits", i, "exitRateIds"], value: swap(b.exitRateIds) });
     });
     (raw?.survivors ?? []).forEach((x, i) => { if (has(x?.exitRateIds)) edits.push({ path: ["survivors", i, "exitRateIds"], value: swap(x.exitRateIds) }); });
-    (raw?.combos ?? []).forEach((x, i) => { if (has(x?.rateIds)) edits.push({ path: ["combos", i, "rateIds"], value: swap(x.rateIds) }); });
+    // 합성의 식 속 기호도(rc_{x+t} → 새 기호) — 식을 적은 합성만
+    const inFormula = new RegExp(`(?<![A-Za-z0-9])${from}(?=_\\{)`, "g");
+    (raw?.combos ?? []).forEach((x, i) => {
+      if (has(x?.rateIds)) edits.push({ path: ["combos", i, "rateIds"], value: swap(x.rateIds) });
+      const next = typeof x?.formula === "string" ? x.formula.replace(inFormula, id) : undefined;
+      if (next !== undefined && next !== x.formula) edits.push({ path: ["combos", i, "formula"], value: next });
+    });
     if (has(raw?.basis?.waiverRateIds)) edits.push({ path: ["basis", "waiverRateIds"], value: swap(raw?.basis?.waiverRateIds) });
     onEdit(edits);
     setSheet((st) => (st ? { ...st, map: st.map.map((m): ColMap => (m.to === "rate" && m.rateId === from ? { ...m, rateId: id } : m)) } : st));
@@ -718,7 +724,7 @@ export default function Studio() {
   const exportJson = () => {
     exporters.json(specT);
     if (noTable.length) setToast({ text: `내보냈습니다. 값 표가 없는 위험률 ${noTable.map((r) => r.name).join(", ")} 은(는) 자유설계보험에서 0 으로 들어갑니다 — 아래 위험률 표에 값을 붙여넣으면 이어집니다`, kind: "warn" });
-    else setToast({ text: "MethodSpec JSON 을 저장했습니다 — 자유설계보험의 [산출방법서 변환기] 에 이 파일을 올리고 [상품 만들기에 넣기] 하면 보험료가 계산됩니다", kind: "ok" });
+    else setToast({ text: "MethodSpec JSON 을 저장했습니다 — 자유설계보험의 [산출방법서 변환기]에 이 파일을 올리면 식 그대로 보험료 · 연도별 준비금 그래프 · 엑셀이 나옵니다", kind: "ok" });
   };
 
   return (
@@ -776,10 +782,12 @@ export default function Studio() {
             <button onClick={() => exporters.yaml(yaml, s)}>조건 파일 .yaml</button>
             <p className="menu-head">고친 산출방법서 → 조건</p>
             <button onClick={() => mergeInput.current?.click()}>고친 산출방법서 반영…<small>Word · 한글 · PDF — 바뀐 곳과 보험료 변화를 보고 고른 것만 지금 조건에 넣습니다</small></button>
+            {/* 역할 나눔(2026-12-03) — 이 앱은 산출방법서를 조건으로, 자유설계보험이 그 조건으로 보험료·엑셀·그래프를 낸다 */}
+            <p className="menu-head">자유설계보험</p>
+            <button onClick={exportJson}>자유설계보험으로 보내기 — MethodSpec .json<small>자유설계보험 [산출방법서 변환기]에 올리면 이 산출방법서의 식 그대로 보험료 · 연도별 준비금 그래프 · 엑셀을 냅니다 · 위험률 표 {nTables}개 포함{noTable.length ? ` · 표 없는 위험률 ${noTable.length}개` : ""}</small></button>
             {/* 추가기능(개발중) — 사용자에게 아직 공개하지 않는다. 공유 화면에서는 누를 수 없고, 개발자 주소(?all)에서만 켜진다 */}
             <p className="menu-head">추가기능 (개발중){allSamples ? " — 개발자 화면에서만 켜짐" : ""}</p>
             <fieldset disabled={!allSamples} className="menu-dev" title={allSamples ? undefined : "개발 중인 기능입니다 — 아직 쓸 수 없습니다"}>
-              <button onClick={exportJson}>자유설계보험으로 보내기 — MethodSpec .json<small>저장한 파일을 자유설계보험 [산출방법서 변환기] 화면에 올리고 [상품 만들기에 넣기] 하면 그쪽에서 보험료를 계산합니다 · 위험률 표 {nTables}개 포함{noTable.length ? ` · 표 없는 위험률 ${noTable.length}개` : ""}</small></button>
               <button onClick={() => exporters.tex(sections, title, s)}>LaTeX .tex<small>xelatex 로 조판 (kotex)</small></button>
               <button onClick={() => exporters.md(sections, title, s)}>Markdown .md</button>
               <button onClick={() => exporters.html(sections, title, s)}>HTML .html<small>수식 포함 단독 파일</small></button>
@@ -1023,7 +1031,7 @@ function Help({ onClose, fmt }: { onClose: () => void; fmt: (typeof DOC_FORMATS)
           <li><b>엑셀로 내려받기 (수식 포함)</b> 계약 단위(주계약·특약)마다 한 장 — 그 단위의 담보가 모두 한 장에 나란히 들어가고 맨 오른쪽에 담보별 보험료·준비금 결과와 합계가 있습니다. 계약·기초율과 위험률만 값이고 <b>현가율부터는 모두 엑셀 수식</b>이라 값을 바꿔 다시 계산해 볼 수 있습니다.</li>
           <li><b>Python 일괄 산출</b> [보험료 계산] 창의 [Python 일괄 산출]은 같은 계산을 단계마다 주석을 단 파이썬 셀로 만듭니다 — 셀을 하나씩(또는 전부) 브라우저 안에서 실제로 실행하고(Pyodide, 처음 한 번 내려받음), 코드를 .py 로 내려받아 밖에서 돌려도 같은 값이 나옵니다.</li>
           <li><b>식 고치기</b> 조건 카드(M05 납입 · B01 보장 · M07 보험료의 계산 · M08 준비금·환급금)의 [수식 보이기] → [식 고치기]로 산출방법서의 식을 바꾸면 문서와 계산이 함께 바뀝니다([되돌리기]로 자동 식).</li>
-          <li><b>자유설계보험으로</b> [내보내기 → 자유설계보험으로 보내기]로 MethodSpec JSON 을 저장하고, 자유설계보험의 [산출방법서 변환기] 화면에 그 파일을 올리면 보험료가 바로 나오고 [상품 만들기에 넣기]로 설계 전체가 됩니다.</li>
+          <li><b>자유설계보험으로</b> [내보내기 → 자유설계보험으로 보내기]로 MethodSpec JSON 을 저장하고, 자유설계보험의 [산출방법서 변환기] 화면에 그 파일을 올리면 이 산출방법서의 식 그대로 보험료 · 연도별 책임준비금·해약환급금 그래프 · 엑셀(수식)이 나옵니다. 이 앱은 산출방법서를 조건으로 만드는 곳, 자유설계보험은 그 조건으로 계산·그래프를 보이는 곳입니다. [상품 만들기에 넣기]로 보장을 바꿔 볼 수도 있습니다.</li>
           <li><b>바뀐 곳 표시</b> 파일을 연 뒤(또는 [표시 지우기] 뒤) 입력·수정·추가한 칸과 카드, 그것이 만든 산출방법서 블록에 초록 표시가 붙고, 아래 상태줄에 개수가 보입니다.</li>
           <li><b>되돌리기</b> 조건 창의 [↶ 되돌리기]·[↷ 다시]는 입력·수식·파일 열기·반영 등 조건과 위험률 표의 모든 변경을 한 걸음씩 되돌립니다(칸 밖에서 Ctrl+Z · Ctrl+Shift+Z). 이어서 타자한 글자는 한 걸음으로 묶입니다.</li>
           <li><b>그림으로 읽기</b> 스캔 PDF·PNG·JPG 를 열면 쪽을 골라 본인의 Anthropic API 키로 보냅니다. AI 는 쪽을 글로 옮겨 적기만 하고 값은 앱의 규칙이 읽습니다. 글자 있는 PDF 도 [원문] 탭에서 [그림으로 다시 읽기] 할 수 있습니다.</li>
