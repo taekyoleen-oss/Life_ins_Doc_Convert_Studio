@@ -181,6 +181,19 @@ export default function Studio() {
       }
       writeJson(SV6, 1);
     }
+    // 생활비암보험을 회사 산출방법서 기준(주요암 발생후 사망률 qd0 ~ qd8)으로 다시 짠 뒤(2026-12-04) — 예전 판(암발생후 사망률 없음) 저장본은 한 번 새 샘플 세트(조건 + 표)로, 예전 것은 최근 작업에
+    const SV7 = `${KEY}:sample-v7`;
+    if (!readJson(SV7)) {
+      const lc = SAMPLES.find((x) => x.id === "livingCancer")!;
+      if (s && s.startsWith("# 산출방법서 조건 — 생활비암보험") && !s.includes("id: qd0")) {
+        const rec = readJson(`${KEY}:recent`);
+        writeJson(`${KEY}:recent`, [{ id: `${Date.now()}`, name: "예전 샘플 저장본", at: Date.now(), product: yamlToSpec(s).spec.meta.productName, yaml: s, sheet: null }, ...(Array.isArray(rec) ? rec : [])].slice(0, RECENT_MAX));
+        const set = sampleSet(lc.yaml);
+        s = set.yaml; writeStore(s); writeJson(`${KEY}:sheet`, set.sheet);
+        setToast({ text: `${lc.label} 샘플이 회사 산출방법서 기준(주요암 발생후 사망률 반영)으로 바뀌어 다시 열었습니다 — 예전 저장본은 [최근 작업]에 남겨 두었습니다`, kind: "ok" });
+      }
+      writeJson(SV7, 1);
+    }
     // 용어 바꿈(2026-10-06) — "암입원 기대일수" → "암입원율": 저장본의 조건·위험률 표 머리도 한 번 바꾼다
     const SV4 = `${KEY}:term-v4`;
     if (!readJson(SV4)) {

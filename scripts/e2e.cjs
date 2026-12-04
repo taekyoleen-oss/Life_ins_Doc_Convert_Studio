@@ -1037,6 +1037,24 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("생활비암보험: 15년 만기 → 10만원당 423 · 월 423,000원, 산출방법서에 10만원당 한 번 반올림 식",
     /10만원당 423\s*원/.test(lcBar15) && lcBar15.includes("423,000") && lcDoc.includes("원 단위로 한 번 반올림"), lcBar15.slice(0, 160));
   await lc.close();
+  // 예전 판(암발생후 사망률 없음) 생활비암보험이 자동 저장된 브라우저 — 새로 고치면 한 번 새 샘플 세트로 열고 예전 것은 최근 작업에
+  const lo = await b.newPage({ viewport: { width: 1500, height: 900 } });
+  await lo.goto("http://localhost:3217/", { waitUntil: "networkidle" });
+  await lo.evaluate(() => {
+    const K = "life_ins_doc_convert_studio";
+    localStorage.clear();
+    localStorage.setItem(`${K}:yaml`, "# 산출방법서 조건 — 생활비암보험 (갱신형 · 15년 만기 전기납 기준)\nmeta:\n  productName: 생활비암보험 (예전 판)\nrates:\n  - id: cg\n    name: 일반암 발생률\n");
+    for (const k of ["virtual-source-v1", "sample-v2", "sample-v6", "term-v4", "sample-v5", "guide-v1"]) localStorage.setItem(`${K}:${k}`, "1");
+  });
+  await lo.reload({ waitUntil: "networkidle" });
+  await lo.waitForFunction(() => document.querySelector(".doc-body")?.textContent.includes("주요암 발생후 사망률"), null, { timeout: 15000 }).catch(() => {});
+  const loDoc = (await lo.textContent(".doc-body")) ?? "";
+  const loRec = await lo.evaluate(() => localStorage.getItem("life_ins_doc_convert_studio:recent") ?? "");
+  const loSheet = await lo.evaluate(() => localStorage.getItem("life_ins_doc_convert_studio:sheet") ?? "");
+  ok("생활비암보험: 예전 판 자동 저장본 → 새로 고치면 새 샘플(주요암 발생후 사망률 · 표의 경과 0 ~ 8년 열), 예전 것은 최근 작업",
+    loDoc.includes("주요암 발생후 사망률") && !loDoc.includes("일반암 발생률") && loRec.includes("예전 판") && loSheet.includes("주요암 발생후 사망률 경과8년"),
+    `문서 ${loDoc.includes("주요암 발생후 사망률")} · 최근 ${loRec.includes("예전 판")} · 표 ${loSheet.includes("경과8년")}`);
+  await lo.close();
 
   ok("콘솔 오류 없음", errs.length === 0, errs.join(" | "));
   fs.writeFileSync(`${OUT}/e2e.txt`, log.join("\n"), "utf8");
