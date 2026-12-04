@@ -1,4 +1,4 @@
-import { syncFromSurvivors } from "../methoddoc/formulas";
+import { afterDeathLabel, afterLiveLabel, syncFromSurvivors } from "../methoddoc/formulas";
 import { coverTerms, endAgeLabel, hasProduct, RATE_ROLE_LABEL, type BenefitSpec, type MethodSpec, type ParseResult } from "../methoddoc/spec";
 import type { SheetState } from "../sheet";
 
@@ -180,6 +180,8 @@ function slots(current: MethodSpec, next: MethodSpec): Slot[] {
     { label: "면책 · 삭감", get: (b) => [b.waitDays, b.waitPayRatio, b.reduceDays, b.reduceRatio], text: cover, keys: ["waitDays", "waitPayRatio", "reduceDays", "reduceRatio"] },
     { label: "대상자수(유지자)", get: (b) => [b.survivorId, b.exitRateIds], text: (b) => (b.survivorId ? `lx(${b.survivorId.replace(/^s/, "")}) · ` : "") + `탈퇴 ${rnames(b.exitRateIds)}`, keys: ["survivorId", "exitRateIds"], group: "유지자" },
     { label: "대상 위험률", get: (b) => b.rateId, text: (b) => (b.rateId ? (/^c\d+$/.test(b.rateId) && !next.rates.some((r) => r.id === b.rateId) ? `위험률 합성 (${b.rateId.slice(1)})` : rname(b.rateId)) : "유지자의 대상 위험률에서"), keys: ["rateId"] },
+    { label: "발생후 보장", get: (b) => b.after, text: (b) => (b.after ? [afterLiveLabel(b) && `생존 ${afterLiveLabel(b)}`, afterDeathLabel(b) && `사망 ${afterDeathLabel(b)}`, `발생후 사망률 ${rnames(b.after.rateIds)}`].filter(Boolean).join(" · ") : "없음"), keys: ["after"] },
+    { label: "만기 지급 배수", get: (b) => b.maturity, text: (b) => (b.maturity ? `${b.maturity}배` : "없음"), keys: ["maturity"] },
     { label: "연령 구간 배수", get: (b) => b.steps, text: (b) => b.steps?.map((s) => `${s.fromAge}~${s.toAge}세 ${s.multiple}배`).join(" · ") || "없음", keys: ["steps"] },
     { label: "생존 지급 시점", get: (b) => b.points, text: (b) => b.points?.map((p) => `${p.age}세 ${p.multiple}배`).join(" · ") || "없음", keys: ["points"] },
     { label: "지급 사유", get: (b) => b.trigger, text: (b) => b.trigger || "—", keys: ["trigger"] },

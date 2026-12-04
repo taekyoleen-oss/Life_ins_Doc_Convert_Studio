@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { calcSheets, computeSpec } from "@/lib/methoddoc/calc";
+import { calcPython, pythonScript } from "@/lib/methoddoc/calc-py";
+import { rateTable, type AfterSpec, type MethodSpec } from "@/lib/methoddoc/spec";
 import { SAMPLES } from "@/lib/samples";
 import { attachTables, sampleSheet } from "@/lib/sheet";
 
@@ -40,6 +45,61 @@ describe("생활비암보험", () => {
     expect(sh.cols.find((c) => c.sym === "S")!.values.slice(0, 3)).toEqual([0.375, 0.5, 1]);    // 90일 면책 · 2년 50% 삭감
     expect(sh.cols.find((c) => c.sym === "V")!.values[15]).toBeCloseTo(0.3, 12);                 // 만기 — 건강관리자금 30%
   });
+});
+
+/**
+ * 발생후 보장(B02 — 생존보장 확정 · 생존 / 사망보장 보험기간 · 발생 뒤 N년): 앱의 a(발생 시점 보장금액 1원의 현가)를 표에서 따로 센 값과 견준다.
+ * 발생후 사망률은 경과 0 ~ 8년, 8년 뒤는 종국 — 진단 나이부터 나이를 따라 경과 8년 열을 읽는다.
+ */
+describe("발생후 보장", () => {
+  const C = { sex: "M" as const, age: 40, payYears: 15, freq: 12, sumAssured: 1e8 };
+  const with_ = (after: AfterSpec, maturity?: number): MethodSpec => ({ ...spec, benefits: [{ ...spec.benefits[0], after, maturity }] });
+  const RATES = spec.benefits[0].after!.rateIds;
+  const r = (id: string, a: number) => { const tb = rateTable(spec.rates.find((x) => x.id === id)!, "M")!; return tb.values[tb.ages.indexOf(a)] ?? 0; };
+  const v = 1 / 1.0325, n = 15, U = RATES.length - 1;
+  const qd = (s: number, k: number) => (s <= U ? r(RATES[s], k) : r(RATES[U], k + s - U));
+  const h = Array.from({ length: 12 }, (_, j) => 1 / (1 + (j / 12) * 0.0325)).reduce((a, b) => a + b);
+  /** 진단 나이 k(보험 t 년째)의 a — 생존보장 · 사망보장(cover(s) = 경과 s 년 사망을 주는지) */
+  const direct = (t: number, af: AfterSpec) => {
+    const k = 40 + t;
+    let a = 0, live = 1;
+    for (let s = 0; s < 60; s++) {
+      if (af.live && s < af.live.fixed) a += af.live.ratio * h * v ** s;
+      else if (af.live && s < af.live.fixed + af.live.years) a += af.live.ratio * h * live * v ** s;
+      const cover = af.death && (af.death.years === undefined ? t + s < n : s < af.death.years);
+      if (cover) a += af.death!.multiple * live * qd(s, k) * v ** (s + 0.5);
+      live *= 1 - qd(s, k);
+    }
+    return a;
+  };
+  const aCol = (sp: MethodSpec) => { const sh = calcSheets(sp, C).sheets[0]; expect(sh.warnings).toEqual([]); return sh.cols.find((c) => c.sym === "a")!.values; };
+  const cases: [string, AfterSpec, number[]][] = [
+    ["생존보장 (샘플 그대로 — 확정 5년 + 생존 5년)", spec.benefits[0].after!, [0, 7, 14]],
+    ["생존보장이 종국 열까지 — 확정 2년 + 생존 12년", { live: { ratio: 0.1, fixed: 2, years: 12 }, rateIds: RATES }, [0, 5, 10]],
+    ["사망보장 보험기간", { death: { multiple: 1 }, rateIds: RATES }, [0, 3, 5, 6, 10, 14]],
+    ["사망보장 발생 뒤 3년", { death: { multiple: 2, years: 3 }, rateIds: RATES }, [0, 9, 14]],
+    ["사망보장 발생 뒤 9년 (마지막 열까지)", { death: { multiple: 1, years: 9 }, rateIds: RATES }, [0, 14]],
+    ["사망보장 발생 뒤 12년 (종국 열)", { death: { multiple: 1, years: 12 }, rateIds: RATES }, [0, 6, 12]],
+    ["생존 + 사망 함께", { live: { ratio: 0.05, fixed: 3, years: 7 }, death: { multiple: 0.5 }, rateIds: RATES }, [0, 8, 14]],
+  ];
+  it.each(cases)("%s — a 가 따로 센 값과 같다", (_name, af, ts) => {
+    const a = aCol(with_(af));
+    for (const t of ts) expect(a[t], `t=${t}`).toBeCloseTo(direct(t, af), 12);
+  });
+  it("샘플의 10만원당은 그대로 — 발생후 보장 칸이 예전 덧씌운 식과 같은 식을 낸다", () => {
+    expect(computeSpec(spec, C).benefits[0].per100k).toBe(423);
+    expect(computeSpec(with_(spec.benefits[0].after!), C).benefits[0].per100k).toBeLessThan(423);   // 만기 건강관리자금을 빼면 싸진다
+  });
+  const py = (() => { const x = spawnSync("python", ["--version"], { encoding: "utf8" }); return x.status === 0 ? "python" : null; })();
+  it.skipIf(!py).each(cases.slice(1))("%s — 파이썬으로 돌려도 같은 10만원당", (_name, af) => {
+    const sp = with_(af, 0.3), file = join(mkdtempSync(join(tmpdir(), "after-py-")), "calc.py");
+    writeFileSync(file, pythonScript(calcPython(sp, C)));
+    const out = spawnSync(py!, [file], { encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    expect(out.status, out.stderr).toBe(0);
+    const got = JSON.parse(out.stdout.split("\n").find((l) => l.startsWith("RESULT "))!.slice(7)) as { per100k: number; premium: number }[];
+    const want = computeSpec(sp, C).benefits[0];
+    expect([got[0].per100k, got[0].premium]).toEqual([want.per100k, want.premium]);
+  }, 60000);
 });
 
 // 자유설계보험의 "산출방법서 식 그대로 계산" 시험 픽스처 — [내보내기 → 자유설계보험으로 보내기] 와 같은 모양(가상 위험률). FLEX_FIXTURE=1 일 때만 쓴다

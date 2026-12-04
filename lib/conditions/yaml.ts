@@ -75,6 +75,8 @@ export function yamlView(spec: MethodSpec): Record<string, unknown> {
       waitDays: x.waitDays, waitPayRatio: x.waitPayRatio !== undefined ? pct(x.waitPayRatio) : undefined,
       reduceDays: x.reduceDays, reduceRatio: x.reduceRatio !== undefined ? pct(x.reduceRatio) : undefined,
       survivorId: x.survivorId, rateId: x.rateId, exitRateIds: x.exitRateIds, steps: x.steps, points: x.points,
+      after: x.after ? clean({ live: x.after.live ? { ...x.after.live, ratio: pct(x.after.live.ratio) } : undefined, death: x.after.death ? clean({ ...x.after.death }) : undefined, rateIds: x.after.rateIds }) : undefined,
+      maturity: x.maturity,
     })),
     units: spec.units.length > 1 ? spec.units : undefined,
     savings: spec.savings ? clean({
@@ -215,6 +217,14 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
     if (steps.length) ben.steps = steps;
     const points = arr(x.points).map(obj).map((p) => ({ age: num(p.age) ?? 0, multiple: num(p.multiple) ?? 1 }));
     if (points.length) ben.points = points;
+    // 발생후 보장 — 생존보장(매월 지급률 · 확정 · 생존 햇수) · 사망보장(배수 · 발생 뒤 햇수, 없으면 보험기간) · 발생후 사망률
+    const af = obj(x.after), live = obj(af.live), death = obj(af.death);
+    if (x.after && typeof x.after === "object") {
+      ben.after = { rateIds: arr(af.rateIds).map(str).filter((s): s is string => !!s) };
+      if (af.live) ben.after.live = { ratio: rateOf(live.ratio) ?? 0, fixed: num(live.fixed) ?? 0, years: num(live.years) ?? 0 };
+      if (af.death) ben.after.death = { multiple: num(death.multiple) ?? 1, ...(num(death.years) !== undefined ? { years: num(death.years) } : {}) };
+    }
+    { const v = num(x.maturity); if (v) ben.maturity = v; }
     return ben;
   });
 
@@ -422,7 +432,7 @@ export function mergeSpec(current: MethodSpec, parsed: MethodSpec, evidence: Evi
       if (prev && unread.has(`benefits[${i}].waitDays`)) Object.assign(ben, { waitDays: prev.waitDays, waitPayRatio: prev.waitPayRatio, reduceDays: prev.reduceDays, reduceRatio: prev.reduceRatio });
       return JSON.parse(JSON.stringify(ben)) as BenefitSpec;     // undefined 칸을 지워 비교·저장이 깔끔하게
     });
-    const view = (bs: BenefitSpec[]) => JSON.stringify(bs.map((b) => [b.name, b.role, b.multiple, b.base, b.amount, b.endAge, b.waitDays, b.waitPayRatio, b.reduceDays, b.reduceRatio, b.trigger, b.survivorId, b.rateId, b.exitRateIds, b.steps, b.points]));
+    const view = (bs: BenefitSpec[]) => JSON.stringify(bs.map((b) => [b.name, b.role, b.multiple, b.base, b.amount, b.endAge, b.waitDays, b.waitPayRatio, b.reduceDays, b.reduceRatio, b.trigger, b.survivorId, b.rateId, b.exitRateIds, b.steps, b.points, b.after, b.maturity]));
     if (view(out.benefits) !== view(next)) { changes.push(`benefits: ${out.benefits.length}개 → ${next.length}개 갱신`); out.benefits = next; }
   }
   if (took.has("survivors")) {

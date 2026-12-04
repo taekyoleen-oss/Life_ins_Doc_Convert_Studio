@@ -65,6 +65,12 @@ const CASES: Case[] = [
   ["적립 — α 기간", "savings", (s) => { s.savings!.alphaYears = 5; }, () => ["savings.alphaYears"]],
   ["적립 — 해약공제 비율", "savings", (s) => { s.savings!.deductRatio = s.savings!.deductRatio / 2; }, () => ["savings.deductRatio"]],
   ["적립 — 최저보증 구간", "savings", (s) => { s.savings!.guarantee = s.savings!.guarantee.map((g) => ({ ...g, rate: g.rate + 0.001 })); }, () => ["savings.guarantee"]],
+  // 발생후 보장(B02 — 생존보장 확정 · 생존 / 사망보장 보험기간 · 발생 뒤 N년) · 만기 지급 배수
+  ["발생후 보장 — 확정 · 생존기간", "livingCancer", (s) => { s.benefits[0].after!.live = { ratio: 0.1, fixed: 3, years: 7 }; }, (s) => [`benefits.${s.benefits[0].id}.after`]],
+  ["발생후 보장 — 사망보장 보험기간", "livingCancer", (s) => { s.benefits[0].after!.death = { multiple: 1 }; }, (s) => [`benefits.${s.benefits[0].id}.after`]],
+  ["발생후 보장 — 사망보장 발생 뒤 N년", "livingCancer", (s) => { s.benefits[0].after!.death = { multiple: 0.5, years: 5 }; }, (s) => [`benefits.${s.benefits[0].id}.after`]],
+  ["발생후 보장 — 발생후 사망률 줄이기", "livingCancer", (s) => { s.benefits[0].after!.rateIds = s.benefits[0].after!.rateIds.slice(0, 6); }, (s) => [`benefits.${s.benefits[0].id}.after`]],
+  ["만기 지급 배수", "livingCancer", (s) => { s.benefits[0].maturity = 0.5; }, (s) => [`benefits.${s.benefits[0].id}.maturity`]],
 ];
 
 describe("칸 하나를 고친 산출방법서 — 그 칸만 바뀐 것으로 나온다", () => {

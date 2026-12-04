@@ -9,7 +9,7 @@ import { amountLabel, benefitModels, comboModels, combosOf, daysLabel, eventCaus
 import { BASE_PREMIUM_DEFAULT, calcSheets, checkFormula, survivorTables, computeByPayMethod, computeSavings, computeSpec, PAY_METHODS, SAVINGS_SCENARIOS, SUM_ASSURED_DEFAULT, type CalcContract, type CalcResult, type CalcSheets, type SavingsResult } from "@/lib/methoddoc/calc";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
 import { subSup } from "@/lib/methoddoc/render";
-import { coverFields, coverTerms, endAgeLabel, MAIN_UNIT, RATE_ROLE_LABEL, unitNames, WHOLE_LIFE_AGE, yearTerm, yearTerms, type ComboSpec, type FormulaSpec, type MethodSpec, type RateRole, type Sex } from "@/lib/methoddoc/spec";
+import { coverFields, coverTerms, endAgeLabel, MAIN_UNIT, RATE_ROLE_LABEL, unitNames, WHOLE_LIFE_AGE, yearTerm, yearTerms, type AfterSpec, type ComboSpec, type FormulaSpec, type MethodSpec, type RateRole, type Sex } from "@/lib/methoddoc/spec";
 import { EXPENSE_PRESET } from "@/lib/samples";
 import { newRateId } from "@/lib/sheet";
 import { SECTION_OF } from "@/lib/snippets";
@@ -86,6 +86,8 @@ const WAIT_DAYS: [number, string][] = [[0, "없음"], [30, "30일"], [90, "90일
 /** 보장 표 — 삭감 기간(계약일부터)과 그 동안 지급하는 비율 */
 const REDUCE_DAYS: [number, string][] = [[0, "없음"], [365, "1년"], [730, "2년"], [1095, "3년"]];
 const REDUCE_PAY: [number, string][] = [[0.25, "25%"], [0.3, "30%"], [0.5, "50%"], [0.7, "70%"]];
+const LIVE_RATIOS: [number, string][] = [[0.01, "1%"], [0.02, "2%"], [0.03, "3%"], [0.05, "5%"], [0.1, "10%"], [0.2, "20%"]];
+const MATURITY: [number, string][] = [[0.1, "0.1배"], [0.2, "0.2배"], [0.3, "0.3배 (30%)"], [0.5, "0.5배"], [1, "1배 (가입금액)"]];
 /** 시산의 보험가입금액 후보 */
 const SUM_ASSURED: [number, string][] = [[1e7, "1천만원"], [3e7, "3천만원"], [5e7, "5천만원"], [1e8, "1억원"], [2e8, "2억원"], [3e8, "3억원"], [5e8, "5억원"]];
 interface RateItem { id: string; name: string; role: RateRole }
@@ -934,7 +936,13 @@ function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, 
     f.edit((["waitDays", "waitPayRatio", "reduceDays", "reduceRatio"] as const).map((k) => ({ path: ["benefits", i, k] as YamlPath,
       value: v[k] === undefined ? undefined : k.endsWith("Ratio") ? `${Math.round(v[k]! * 100)}%` : v[k] })));
   };
-  const withCur = (opts: [number, string][], v?: number) => (v && !opts.some(([d]) => d === v) ? [...opts, [v, daysLabel(v)] as [number, string]] : opts);
+  const withCur = (opts: [number, string][], v?: number, label: (v: number) => string = daysLabel) => (v && !opts.some(([d]) => d === v) ? [...opts, [v, label(v)] as [number, string]] : opts);
+  // 발생후 보장 — 생존보장(확정 + 생존) · 사망보장(보험기간 또는 발생 뒤 N년). 둘 다 없으면 칸째 지운다
+  const setAfter = (i: number, a: AfterSpec) => f.edit([{ path: ["benefits", i, "after"], value: a.live || a.death
+    ? { ...(a.live ? { live: { ...a.live, ratio: pct(a.live.ratio) } } : {}), ...(a.death ? { death: a.death } : {}), rateIds: a.rateIds } : undefined }]);
+  const yrs = (v: string) => Math.max(0, Math.min(60, Math.round(Number(v) || 0)));
+  const rates = spec.rates.filter((r) => r.role !== "lapse");
+  const line = "flex flex-wrap items-center gap-1.5 text-xs", head = "w-24 shrink-0 text-muted-foreground", small = "inp !w-auto !py-0.5 !text-xs";
   return (
     <div className="space-y-2">
       <table className="cover-table">
@@ -974,6 +982,64 @@ function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, 
           })}
         </tbody>
       </table>
+      <details className="rounded border border-border px-2 py-1.5" open={idxs.some((i) => spec.benefits[i]?.after || spec.benefits[i]?.maturity)}>
+        <summary className="cursor-pointer text-xs font-semibold">발생후 보장 · 만기 지급 <span className="font-normal text-muted-foreground">— 발생 뒤 매월 생활비(생존보장) · 사망보험금(사망보장) · 만기 건강관리자금</span></summary>
+        {idxs.map((i) => {
+          const b = spec.benefits[i];
+          if (!b) return null;
+          const a: AfterSpec = b.after ?? { rateIds: [] }, { live, death } = a;
+          const keys = [`benefits[${i}].after`, `benefits[${i}].maturity`, "formula:cover"];
+          return (
+            <div key={i} className="mt-1.5 space-y-1 border-t border-border pt-1.5" data-path={keys.join("|")} onFocus={() => f.select(keys)}>
+              <b className="text-xs">{b.name}</b>
+              <div className={line}>
+                <span className={head}>생존보장</span>매월 보장금액의
+                <select className={small} aria-label="생존보장 지급률" value={live?.ratio ?? 0}
+                  onChange={(e) => { const r = Number(e.target.value); setAfter(i, { ...a, live: r ? { ratio: r, fixed: live?.fixed ?? 5, years: live?.years ?? 5 } : undefined }); }}>
+                  <option value={0}>없음</option>
+                  {withCur(LIVE_RATIOS, live?.ratio, (v) => `${Math.round(v * 1e6) / 1e4}%`).map(([r, l]) => <option key={r} value={r}>{l}</option>)}
+                </select>
+                {live && <>· 확정기간 <input type="number" min={0} className={`${small} w-14`} aria-label="확정기간 (년)" value={live.fixed} onChange={(e) => setAfter(i, { ...a, live: { ...live, fixed: yrs(e.target.value) } })} />년
+                  + 생존기간 <input type="number" min={0} className={`${small} w-14`} aria-label="생존기간 (년)" value={live.years} onChange={(e) => setAfter(i, { ...a, live: { ...live, years: yrs(e.target.value) } })} />년</>}
+              </div>
+              <div className={line}>
+                <span className={head}>사망보장</span>
+                <select className={small} aria-label="사망보장 배수" value={death?.multiple ?? 0}
+                  onChange={(e) => { const m = Number(e.target.value); setAfter(i, { ...a, death: m ? { ...death, multiple: m } : undefined }); }}>
+                  <option value={0}>없음</option>
+                  {withCur(MULTIPLES, death?.multiple, (v) => `${v}배`).map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+                </select>
+                {death && <>
+                  <select className={small} aria-label="사망보장 기간" value={death.years === undefined ? "policy" : "years"}
+                    onChange={(e) => setAfter(i, { ...a, death: e.target.value === "policy" ? { multiple: death.multiple } : { multiple: death.multiple, years: 5 } })}>
+                    <option value="policy">보험기간 끝까지</option>
+                    <option value="years">기타 — 발생 뒤 N년</option>
+                  </select>
+                  {death.years !== undefined && <><input type="number" min={1} className={`${small} w-14`} aria-label="사망보장 기간 (년)" value={death.years}
+                    onChange={(e) => setAfter(i, { ...a, death: { ...death, years: Math.max(1, yrs(e.target.value)) } })} />년</>}
+                </>}
+              </div>
+              {(live || death) && <div className={line}>
+                <span className={head}>발생후 사망률</span>
+                {rates.map((r) => (
+                  <label key={r.id} className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5">
+                    <input type="checkbox" className="accent-[var(--primary)]" checked={a.rateIds.includes(r.id)}
+                      onChange={(e) => setAfter(i, { ...a, rateIds: rates.map((x) => x.id).filter((x) => (x === r.id ? e.target.checked : a.rateIds.includes(x))) })} />
+                    {r.name}
+                  </label>
+                ))}
+              </div>}
+              {(live || death) && <p className="fld-hint">고른 위험률은 M04 표의 차례대로 경과 0년, 1년, … — 마지막 것은 그 뒤(종국)에도 진단 나이부터 나이를 따라 씁니다.
+                {!a.rateIds.length && (death ? " 사망보장은 발생후 사망률을 골라야 계산됩니다." : " 고르지 않으면 생존기간도 확정으로 봅니다.")}</p>}
+              <div className={line}>
+                <span className={head}>만기 지급 배수</span>
+                <Sel p={["benefits", i, "maturity"]} label="만기 지급 배수" options={MATURITY} bare />
+                <span className="text-muted-foreground">만기까지 보험금 사유가 없으면 보장금액 × 배수</span>
+              </div>
+            </div>
+          );
+        })}
+      </details>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn" onClick={() => { addBen(); setAdded(true); }} title="보장(보험금) 하나를 더합니다 — 구분(이름)은 여기서, 대상자수·급부 위험률은 B01 보험금에서 확인합니다">＋ 보장</button>
         <span className="fld-hint">구분(이름)은 이 표에서 고칠 수 있습니다 — 보험금 카드(B01)의 이름과 같은 칸입니다.</span>

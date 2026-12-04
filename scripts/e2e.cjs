@@ -1036,6 +1036,29 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const lcBar15 = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
   ok("생활비암보험: 15년 만기 → 10만원당 423 · 월 423,000원, 산출방법서에 10만원당 한 번 반올림 식",
     /10만원당 423\s*원/.test(lcBar15) && lcBar15.includes("423,000") && lcDoc.includes("원 단위로 한 번 반올림"), lcBar15.slice(0, 160));
+  // B02 발생후 보장 — 생존보장(매월 지급률 · 확정기간 · 생존기간) · 사망보장(배수 · 보험기간/기타 N년) · 발생후 사망률 · 만기 지급 배수 → 산출방법서 표와 보험료
+  await lc.click(".card[data-card=B02] .card-head");
+  await lc.waitForTimeout(400);
+  const af = (l) => `.card[data-card=B02] [aria-label='${l}']`;
+  const afHead = await lc.$$eval(".doc-body table", (ts) => { const t = ts.find((x) => x.textContent.includes("생존보장 지급률")); return t ? [...t.querySelectorAll("tr")].map((r) => r.textContent.replace(/\s+/g, " ").trim()) : []; });
+  ok("생활비암보험 B02 발생후 보장: 생존보장 10% · 확정 5년 + 생존 5년 · 사망보장 없음 · 발생후 사망률 9개 · 만기 0.3배, 산출방법서 마. 보장에 발생후 보장 표",
+    (await lc.inputValue(af("생존보장 지급률"))) === "0.1" && (await lc.inputValue(af("확정기간 (년)"))) === "5" && (await lc.inputValue(af("생존기간 (년)"))) === "5"
+    && (await lc.inputValue(af("사망보장 배수"))) === "0" && (await lc.locator(".card[data-card=B02] details input[type=checkbox]:checked").count()) === 9
+    && (await lc.inputValue(af("만기 지급 배수"))) === "0.3" && afHead.length === 2 && afHead[1].includes("10%") && afHead[1].includes("보험기간") === false,
+    afHead.join(" / "));
+  await lc.fill(af("확정기간 (년)"), "3");
+  await lc.waitForTimeout(500);
+  const lcFix3 = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
+  await lc.selectOption(af("사망보장 배수"), "1");
+  await lc.waitForTimeout(500);
+  const lcDeath = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
+  await lc.selectOption(af("사망보장 기간"), "years");
+  await lc.waitForTimeout(500);
+  const lcDoc2 = await lc.textContent(".doc-body");
+  const p100 = (t) => Number(/10만원당 ([\d,]+)\s*원/.exec(t)?.[1].replace(/,/g, "") ?? NaN);
+  ok("생활비암보험 B02: 확정기간 3년 → 10만원당이 423 보다 싸고, 사망보장 1배(보험기간)를 더하면 비싸지며, 기타 → 산출방법서에 \"발생 뒤 5년\"",
+    p100(lcFix3) < 423 && p100(lcDeath) > p100(lcFix3) && lcDoc2.includes("발생 뒤 5년") && lcDoc2.includes("사망보장"),
+    `${p100(lcFix3)} → ${p100(lcDeath)} · 발생 뒤 5년 ${lcDoc2.includes("발생 뒤 5년")}`);
   await lc.close();
   // 예전 판(암발생후 사망률 없음) 생활비암보험이 자동 저장된 브라우저 — 새로 고치면 한 번 새 샘플 세트로 열고 예전 것은 최근 작업에
   const lo = await b.newPage({ viewport: { width: 1500, height: 900 } });
