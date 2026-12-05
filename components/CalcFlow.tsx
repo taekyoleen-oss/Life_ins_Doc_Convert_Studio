@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { calcFlow, compareFlow, pythonCompare, type FlowModule } from "@/lib/methoddoc/calc-flow";
 import { pythonScript } from "@/lib/methoddoc/calc-py";
-import { calcWorkbook, workbookResults } from "@/lib/methoddoc/calc-xlsx";
+import { workbookResults } from "@/lib/methoddoc/calc-xlsx";
+import { calcBundle } from "@/lib/methoddoc/calc-vba";
 import { PAY_METHODS, sheetsByUnit, type CalcContract } from "@/lib/methoddoc/calc";
 import { subSup } from "@/lib/methoddoc/render";
 import { yearTerm, type MethodSpec } from "@/lib/methoddoc/spec";
@@ -32,7 +33,7 @@ const num = (v: number | string, digits = 6) => {
   return v.toLocaleString("ko-KR", { maximumFractionDigits: digits });
 };
 
-export default function CalcFlow({ spec, contract, onClose }: { spec: MethodSpec; contract: CalcContract; onClose: () => void }) {
+export default function CalcFlow({ spec, contract, onClose, inline }: { spec: MethodSpec; contract: CalcContract; onClose?: () => void; inline?: boolean }) {
   const flow = useMemo(() => calcFlow(spec, contract), [spec, contract]);
   const units = useMemo(() => sheetsByUnit(flow.calc), [flow]);
   const [unitAt, setUnitAt] = useState(0);
@@ -122,16 +123,15 @@ export default function CalcFlow({ spec, contract, onClose }: { spec: MethodSpec
     return m.status === "error" || r?.state === "error" || cmp.first?.module === m.id ? "err" : r?.state === "running" ? "run" : r?.state === "done" ? "done" : m.status === "warn" ? "warn" : "idle";
   };
 
-  return (
-    <div className="modal-back calc-full-back no-print" style={{ zIndex: 85 }} onClick={onClose}>
-      <div className="modal calc-modal calc-full" role="dialog" aria-label="산출 흐름" onClick={(e) => e.stopPropagation()}>
+  const body = (
+      <>
         <header className="calc-head">
           <h2>산출 흐름 <span>{spec.meta.productName || "(이름 없음)"} — 보험료가 나오는 차례를 상자로 이었습니다. 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 값이 오른쪽에 나옵니다</span></h2>
           <button className="btn-primary" disabled={busy} onClick={() => runTo(flow.cells.length - 1)} title="모든 단계를 위에서부터 브라우저 안의 파이썬으로 실행합니다">{busy ? "실행 중…" : "▶ 차례로 실행"}</button>
-          <button className="btn" onClick={() => download(`${file}_보험료계산.xlsx`, calcWorkbook(spec, contract), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")} title="같은 계산을 엑셀 수식으로 — 엑셀에서 열면 계산됩니다">엑셀 내려받기 (수식)</button>
+          <button className="btn" onClick={() => download(`${file}_보험료계산.zip`, calcBundle(spec, contract, file).zip, "application/zip")} title="엑셀 수식(.xlsx) · 산출 과정 VBA(.bas) · 파이썬(.py) · VBA 넣는 법을 한 묶음으로">엑셀 + VBA 내려받기 (.zip)</button>
           <button className="btn" onClick={() => download(`${file}_일괄산출.py`, pythonScript(flow.cells), "text/x-python")} title="모든 단계를 한 파일로 — 파이썬이 있는 PC 에서 그대로 실행됩니다">파이썬 내려받기 (.py)</button>
           <button className={view === "compare" ? "btn-primary" : "btn"} onClick={() => setView("compare")}>앱 · 파이썬 · 엑셀 비교</button>
-          <button className="btn" onClick={onClose}>닫기</button>
+          {!inline && <button className="btn" onClick={onClose}>닫기</button>}
         </header>
         <p className="fld-hint">
           계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {flow.savings
@@ -179,7 +179,12 @@ export default function CalcFlow({ spec, contract, onClose }: { spec: MethodSpec
             ) : null}
           </div>
         </div>
-      </div>
+      </>
+  );
+  if (inline) return <div className="calc-inline" aria-label="산출 흐름">{body}</div>;
+  return (
+    <div className="modal-back calc-full-back no-print" style={{ zIndex: 85 }} onClick={onClose}>
+      <div className="modal calc-modal calc-full" role="dialog" aria-label="산출 흐름" onClick={(e) => e.stopPropagation()}>{body}</div>
     </div>
   );
 }

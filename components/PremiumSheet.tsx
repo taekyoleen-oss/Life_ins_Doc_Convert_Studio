@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { calcSheets, PAY_METHODS, sheetsByUnit, type CalcColumn, type CalcContract, type CalcSheet } from "@/lib/methoddoc/calc";
-import { calcWorkbook } from "@/lib/methoddoc/calc-xlsx";
+import { calcSheets, PAY_METHODS, sheetsByUnit, type CalcColumn, type CalcContract, type CalcSheet, type CalcSheets } from "@/lib/methoddoc/calc";
+import { calcBundle } from "@/lib/methoddoc/calc-vba";
 import { subSup } from "@/lib/methoddoc/render";
 import { yearTerm, yearTerms, type MethodSpec } from "@/lib/methoddoc/spec";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
@@ -26,7 +26,9 @@ interface Props {
   spec: MethodSpec;
   contract: CalcContract;
   setContract: (c: CalcContract) => void;
-  onClose: () => void;
+  onClose?: () => void;
+  /** 보험료 산출 창 안에 — 머리·계약 줄은 그 창이 맡는다 */
+  inline?: boolean;
 }
 
 /** 엑셀처럼 A · B · … · AA 열 이름 */
@@ -44,7 +46,7 @@ const headOf = (sym: string, sav?: boolean) => (sym.startsWith("v^") ? sym : ["S
 /** 고른 칸 — 열만 고르면 t 는 없다 */
 type Pick = { col: CalcColumn; t?: number } | { scalar: CalcSheet["scalars"][number] } | null;
 
-export default function PremiumSheet({ spec, contract, setContract, onClose }: Props) {
+export default function PremiumSheet({ spec, contract, setContract, onClose, inline }: Props) {
   const calc = useMemo(() => calcSheets(spec, contract), [spec, contract]);
   const [at, setAt] = useState(0);
   const [pick, setPick] = useState<Pick>(null);
@@ -57,7 +59,6 @@ export default function PremiumSheet({ spec, contract, setContract, onClose }: P
   const sheet = unit?.sheets[Math.min(at, unit.sheets.length - 1)];
   /** 적립형 — 탭은 공시이율 예시, 계약은 보험기간(전기납)·기본보험료 */
   const sav = !!spec.savings;
-  const put = (k: keyof CalcContract, v: string) => { setContract({ ...contract, [k]: k === "sex" ? (v as "M" | "F") : Number(v) }); setPick(null); };
 
   const save = (name: string, data: Uint8Array | string, type: string) => {
     const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
@@ -71,8 +72,10 @@ export default function PremiumSheet({ spec, contract, setContract, onClose }: P
    * 엑셀로 — **위험률과 계약·기초율만 값**이고 현가율부터 유지자수·납입자수·기수·보험료까지는 엑셀 수식이다.
    * 그래서 이 파일 하나만으로 산출 과정을 따라가고, 값을 바꿔 다시 계산해 볼 수 있다.
    */
-  const xlsx = () => save(`${(spec.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_")}_보험료계산.xlsx`,
-    calcWorkbook(spec, contract), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  const xlsx = () => {   // 엑셀과 함께 같은 계산의 VBA(.bas) · 파이썬(.py) · 넣는 법을 한 묶음으로
+    const base = (spec.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_");
+    save(`${base}_보험료계산.zip`, calcBundle(spec, contract, base).zip, "application/zip");
+  };
 
   /** 지금 보는 담보의 표만 값으로 (CSV) */
   const csv = () => {
@@ -85,39 +88,25 @@ export default function PremiumSheet({ spec, contract, setContract, onClose }: P
     save(`${spec.meta.productName || "상품"}_${sheet.name}_계산과정.csv`, `﻿${text}`, "text/csv;charset=utf-8");   // BOM — 엑셀이 한글을 바로 읽게
   };
 
-  return (
-    <div className={`modal-back no-print ${full ? "calc-full-back" : ""}`} onClick={onClose}>
-      <div className={`modal calc-modal ${full ? "calc-full" : ""}`} onClick={(e) => e.stopPropagation()}>
+  const body = (
+      <>
+        {inline ? (
+          <div className="calc-tools">
+            <span className="fld-hint">열 제목이나 값을 누르면 그 값을 만든 식과 쓰인 값이 오른쪽에 나옵니다.</span>
+            <button className="btn" onClick={csv}>{sav ? "이 표만 CSV (값)" : "이 담보만 CSV (값)"}</button>
+          </div>
+        ) : (
         <header className="calc-head">
           <h2>{sav ? "적립액 계산" : "보험료 계산"} <span>{spec.meta.productName || "(이름 없음)"} — 산출방법서의 식을 그대로 읽어 이 앱이 계산합니다</span></h2>
-          <button className="btn-primary" onClick={xlsx} title="계약 단위마다 한 장 — 담보가 모두 한 장에, 맨 오른쪽에 결과. 위험률과 계약·기초율만 값이고 현가율부터는 엑셀 수식">엑셀로 내려받기 (수식 포함)</button>
+          <button className="btn-primary" onClick={xlsx} title="엑셀 수식(계약 단위마다 한 장 — 위험률과 계약·기초율만 값, 현가율부터 수식) · 산출 과정 VBA(.bas) · 파이썬(.py) 한 묶음">엑셀 + VBA 내려받기 (.zip)</button>
           <button className="btn" onClick={() => setPython(true)} title="같은 계산을 단계마다 주석 단 파이썬 셀로 — 브라우저에서 실행하거나 .py 로 내려받습니다">Python 일괄 산출</button>
           <button className="btn" onClick={csv}>{sav ? "이 표만 CSV (값)" : "이 담보만 CSV (값)"}</button>
           <button className="btn" onClick={() => setFull((f) => !f)} aria-pressed={full} title={full ? "창을 원래 크기로 되돌립니다" : "창을 화면 가득히 넓혀 표를 한눈에 봅니다"}>{full ? "↙ 원래 크기로" : "⤢ 전체 보기"}</button>
         <button className="btn" onClick={onClose}>닫기</button>
         </header>
+        )}
 
-        <div className="calc-bar">
-          <span className="text-[12px] font-semibold text-[#334155]">계약</span>
-          <select className="inp w-auto py-0.5 text-xs" value={contract.sex ?? "M"} onChange={(e) => put("sex", e.target.value)}><option value="M">남</option><option value="F">여</option></select>
-          <select className="inp w-auto py-0.5 text-xs" value={contract.age} onChange={(e) => put("age", e.target.value)}>{[0, 20, 30, 40, 50, 60].map((a) => <option key={a} value={a}>{a}세</option>)}</select>
-          {sav ? <>
-            <select className="inp w-auto py-0.5 text-xs" value={savingsTerm(spec, contract.payYears)} onChange={(e) => put("payYears", e.target.value)}>{savingsTerms(spec).map((a) => <option key={a} value={a}>{a}년 만기 (전기납)</option>)}</select>
-            <select className="inp w-auto py-0.5 text-xs" value={calc.premium} title="월 기본보험료" onChange={(e) => put("basePremium", e.target.value)}>
-              {[...new Set([5e4, 1e5, 2e5, 3e5, 5e5, 1e6, calc.premium])].sort((a, b) => a - b).map((v) => <option key={v} value={v}>월 {v.toLocaleString("ko-KR")}원</option>)}
-            </select>
-          </> : <>
-          {yearTerms(spec).length
-            ? <select className="inp w-auto py-0.5 text-xs" aria-label="보험기간" value={yearTerm(spec, contract.payYears)} onChange={(e) => put("payYears", e.target.value)}>{yearTerms(spec).map((a) => <option key={a} value={a}>{a}년 만기 (전기납)</option>)}</select>
-            : <select className="inp w-auto py-0.5 text-xs" value={contract.payYears} onChange={(e) => put("payYears", e.target.value)}>{[5, 10, 15, 20, 30].map((a) => <option key={a} value={a}>{a}년납</option>)}</select>}
-          <select className="inp w-auto py-0.5 text-xs" value={contract.freq} onChange={(e) => put("freq", e.target.value)}>{PAY_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          <select className="inp w-auto py-0.5 text-xs" value={contract.sumAssured ?? 1e8} title="보험가입금액 — 보장금액 = 가입금액 × 배수" onChange={(e) => put("sumAssured", e.target.value)}>
-            {(SUM_ASSURED.some(([v]) => v === (contract.sumAssured ?? 1e8)) ? SUM_ASSURED : [...SUM_ASSURED, [contract.sumAssured ?? 1e8, `${(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원`] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-          </>}
-          <span className="fld-hint">조건에 저장하지 않습니다 — 계약 한 점은 계산할 때만 씁니다</span>
-          {sav ? <span className="ml-auto calc-total">기본보험료 월 <b>{won(calc.premium)}</b> <small>값은 모두 기본보험료 1원당 — 원 = 값 × 기본보험료</small></span> : <span className="ml-auto calc-total">보험료 합계 <b>{won(calc.premium)}</b> <small>10만원당 {calc.per100k.toLocaleString("ko-KR")}원{units.length > 1 ? ` · ${units.map((u) => `${u.unit} ${won(u.premium)}`).join(" · ")}` : ""}</small></span>}
-        </div>
+        {!inline && <ContractBar spec={spec} contract={contract} setContract={(c) => { setContract(c); setPick(null); }} calc={calc} />}
 
         {calc.missingRates.length > 0 && <p className="calc-warn">값 표가 없어 0 으로 둔 위험률: {calc.missingRates.join(", ")} — [위험률 표] 창에서 열을 이으세요</p>}
         {!calc.sheets.length && <p className="calc-warn">담보가 없습니다 — 조건의 [보장] 카드에서 담보를 먼저 더하세요.</p>}
@@ -261,8 +250,43 @@ export default function PremiumSheet({ spec, contract, setContract, onClose }: P
             </div>
           </div>
         )}
-      </div>
+      </>
+  );
+  if (inline) return <div className="calc-inline">{body}</div>;
+  return (
+    <div className={`modal-back no-print ${full ? "calc-full-back" : ""}`} onClick={onClose}>
+      <div className={`modal calc-modal ${full ? "calc-full" : ""}`} onClick={(e) => e.stopPropagation()}>{body}</div>
       {python && <PythonPanel spec={spec} contract={contract} onClose={() => setPython(false)} />}
+    </div>
+  );
+}
+
+/** 계약 줄 — 성별·나이·기간·납입방법·가입금액(적립형은 보험기간·기본보험료)과 보험료 합계. 계약은 조건에 싣지 않는다 */
+export function ContractBar({ spec, contract, setContract, calc }: { spec: MethodSpec; contract: CalcContract; setContract: (c: CalcContract) => void; calc: CalcSheets }) {
+  const sav = !!spec.savings;
+  const units = sheetsByUnit(calc);
+  const put = (k: keyof CalcContract, v: string) => setContract({ ...contract, [k]: k === "sex" ? (v as "M" | "F") : Number(v) });
+  return (
+    <div className="calc-bar">
+      <span className="text-[12px] font-semibold text-[#334155]">계약</span>
+      <select className="inp w-auto py-0.5 text-xs" value={contract.sex ?? "M"} onChange={(e) => put("sex", e.target.value)}><option value="M">남</option><option value="F">여</option></select>
+      <select className="inp w-auto py-0.5 text-xs" value={contract.age} onChange={(e) => put("age", e.target.value)}>{[0, 20, 30, 40, 50, 60].map((a) => <option key={a} value={a}>{a}세</option>)}</select>
+      {sav ? <>
+        <select className="inp w-auto py-0.5 text-xs" value={savingsTerm(spec, contract.payYears)} onChange={(e) => put("payYears", e.target.value)}>{savingsTerms(spec).map((a) => <option key={a} value={a}>{a}년 만기 (전기납)</option>)}</select>
+        <select className="inp w-auto py-0.5 text-xs" value={calc.premium} title="월 기본보험료" onChange={(e) => put("basePremium", e.target.value)}>
+          {[...new Set([5e4, 1e5, 2e5, 3e5, 5e5, 1e6, calc.premium])].sort((a, b) => a - b).map((v) => <option key={v} value={v}>월 {v.toLocaleString("ko-KR")}원</option>)}
+        </select>
+      </> : <>
+      {yearTerms(spec).length
+        ? <select className="inp w-auto py-0.5 text-xs" aria-label="보험기간" value={yearTerm(spec, contract.payYears)} onChange={(e) => put("payYears", e.target.value)}>{yearTerms(spec).map((a) => <option key={a} value={a}>{a}년 만기 (전기납)</option>)}</select>
+        : <select className="inp w-auto py-0.5 text-xs" value={contract.payYears} onChange={(e) => put("payYears", e.target.value)}>{[5, 10, 15, 20, 30].map((a) => <option key={a} value={a}>{a}년납</option>)}</select>}
+      <select className="inp w-auto py-0.5 text-xs" value={contract.freq} onChange={(e) => put("freq", e.target.value)}>{PAY_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <select className="inp w-auto py-0.5 text-xs" value={contract.sumAssured ?? 1e8} title="보험가입금액 — 보장금액 = 가입금액 × 배수" onChange={(e) => put("sumAssured", e.target.value)}>
+        {(SUM_ASSURED.some(([v]) => v === (contract.sumAssured ?? 1e8)) ? SUM_ASSURED : [...SUM_ASSURED, [contract.sumAssured ?? 1e8, `${(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원`] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      </>}
+      <span className="fld-hint">조건에 저장하지 않습니다 — 계약 한 점은 계산할 때만 씁니다</span>
+      {sav ? <span className="ml-auto calc-total">기본보험료 월 <b>{won(calc.premium)}</b> <small>값은 모두 기본보험료 1원당 — 원 = 값 × 기본보험료</small></span> : <span className="ml-auto calc-total">보험료 합계 <b>{won(calc.premium)}</b> <small>10만원당 {calc.per100k.toLocaleString("ko-KR")}원{units.length > 1 ? ` · ${units.map((u) => `${u.unit} ${won(u.premium)}`).join(" · ")}` : ""}</small></span>}
     </div>
   );
 }
