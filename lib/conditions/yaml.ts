@@ -75,8 +75,13 @@ export function yamlView(spec: MethodSpec): Record<string, unknown> {
       waitDays: x.waitDays, waitPayRatio: x.waitPayRatio !== undefined ? pct(x.waitPayRatio) : undefined,
       reduceDays: x.reduceDays, reduceRatio: x.reduceRatio !== undefined ? pct(x.reduceRatio) : undefined,
       survivorId: x.survivorId, rateId: x.rateId, exitRateIds: x.exitRateIds, steps: x.steps, points: x.points,
-      after: x.after ? clean({ live: x.after.live ? { ...x.after.live, ratio: pct(x.after.live.ratio) } : undefined, death: x.after.death ? clean({ ...x.after.death }) : undefined, rateIds: x.after.rateIds }) : undefined,
+      after: x.after ? clean({
+        lump: x.after.lump, at: x.after.at,
+        live: x.after.live ? { ...x.after.live, ratio: pct(x.after.live.ratio) } : undefined, death: x.after.death ? clean({ ...x.after.death }) : undefined,
+        refund: x.after.refund || undefined, rateIds: x.after.rateIds,
+      }) : undefined,
       maturity: x.maturity,
+      parts: x.parts?.length ? x.parts.map((p) => clean({ name: p.name, survivorId: p.survivorId, rateId: p.rateId, ratio: p.ratio, half: p.half || undefined })) : undefined,
     })),
     units: spec.units.length > 1 ? spec.units : undefined,
     savings: spec.savings ? clean({
@@ -221,10 +226,19 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
     const af = obj(x.after), live = obj(af.live), death = obj(af.death);
     if (x.after && typeof x.after === "object") {
       ben.after = { rateIds: arr(af.rateIds).map(str).filter((s): s is string => !!s) };
-      if (af.live) ben.after.live = { ratio: rateOf(live.ratio) ?? 0, fixed: num(live.fixed) ?? 0, years: num(live.years) ?? 0 };
+      if (num(af.lump)) ben.after.lump = num(af.lump);                    // 발생 때 한 번에 주는 배수(일시금)
+      if (str(af.at) === "5/8") ben.after.at = "5/8";                     // 첫해 발생 시점 — 면책 90일 뒤 남은 3/4 의 가운데
+      if (af.live) ben.after.live = { ratio: rateOf(live.ratio) ?? 0, fixed: num(live.fixed) ?? 0, years: num(live.years) ?? 0, ...(str(live.freq) === "year" ? { freq: "year" as const } : {}) };
       if (af.death) ben.after.death = { multiple: num(death.multiple) ?? 1, ...(num(death.years) !== undefined ? { years: num(death.years) } : {}) };
+      if (af.refund === true) ben.after.refund = true;                    // 삭감으로 덜 준 일시금을 발생 뒤 사망 때 준다
     }
     { const v = num(x.maturity); if (v) ben.maturity = v; }
+    // 함께 묶는 급부 — 한 보험료로 같이 내는 다른 급부(대상자수 lx(k) × 위험률 × 배수, 발생과 같은 해 겹치는 몫 절반)
+    const parts = arr(x.parts).map(obj).map((p, k) => ({
+      name: str(p.name) ?? `급부 ${k + 1}`, ...(str(p.survivorId) ? { survivorId: str(p.survivorId) } : {}),
+      rateId: str(p.rateId) ?? "", ratio: num(p.ratio) ?? 1, ...(p.half === true ? { half: true } : {}),
+    })).filter((p) => p.rateId);
+    if (parts.length) ben.parts = parts;
     return ben;
   });
 
@@ -268,10 +282,12 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
   spec.formulas = arr(raw.formulas).map(obj).map((f) => ({ section: str(f.section) ?? "기타", label: str(f.label) ?? "", text: str(f.text) ?? "", ...(str(f.note) ? { note: str(f.note) } : {}) }));
   spec.sections = arr(raw.sections).map(obj).map((s) => ({ title: str(s.title) ?? "", paragraphs: arr(s.paragraphs).map(str).filter((x): x is string => !!x) }));
 
-  // 담보가 가리키는 위험률 id 가 목록에 있는지
-  const ids = new Set(spec.rates.map((r) => r.id));
-  for (const ben of spec.benefits) for (const id of [ben.rateId, ...(ben.exitRateIds ?? [])]) {
-    if (id && !ids.has(id)) errors.push({ line: 0, message: `담보 "${ben.name}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
+  // 담보가 가리키는 위험률 id 가 목록에 있는지 — 급부 위험률 · 함께 묶는 급부는 위험률 합성도 된다
+  const ids = new Set(spec.rates.map((r) => r.id)), combo = new Set([...ids, ...(spec.combos ?? []).map((c) => c.id)]);
+  for (const ben of spec.benefits) {
+    for (const id of ben.exitRateIds ?? []) if (!ids.has(id)) errors.push({ line: 0, message: `담보 "${ben.name}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
+    for (const id of [ben.rateId, ...(ben.parts ?? []).map((p) => p.rateId)]) if (id && !combo.has(id)) errors.push({ line: 0, message: `담보 "${ben.name}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
+    for (const p of ben.parts ?? []) if (p.survivorId && !spec.survivors?.some((x) => x.id === p.survivorId)) errors.push({ line: 0, message: `담보 "${ben.name}" 의 "${p.name}" 가 없는 유지자 "${p.survivorId}" 를 가리킵니다` });
   }
   return syncFromSurvivors(spec);
 }
@@ -432,7 +448,7 @@ export function mergeSpec(current: MethodSpec, parsed: MethodSpec, evidence: Evi
       if (prev && unread.has(`benefits[${i}].waitDays`)) Object.assign(ben, { waitDays: prev.waitDays, waitPayRatio: prev.waitPayRatio, reduceDays: prev.reduceDays, reduceRatio: prev.reduceRatio });
       return JSON.parse(JSON.stringify(ben)) as BenefitSpec;     // undefined 칸을 지워 비교·저장이 깔끔하게
     });
-    const view = (bs: BenefitSpec[]) => JSON.stringify(bs.map((b) => [b.name, b.role, b.multiple, b.base, b.amount, b.endAge, b.waitDays, b.waitPayRatio, b.reduceDays, b.reduceRatio, b.trigger, b.survivorId, b.rateId, b.exitRateIds, b.steps, b.points, b.after, b.maturity]));
+    const view = (bs: BenefitSpec[]) => JSON.stringify(bs.map((b) => [b.name, b.role, b.multiple, b.base, b.amount, b.endAge, b.waitDays, b.waitPayRatio, b.reduceDays, b.reduceRatio, b.trigger, b.survivorId, b.rateId, b.exitRateIds, b.steps, b.points, b.after, b.maturity, b.parts]));
     if (view(out.benefits) !== view(next)) { changes.push(`benefits: ${out.benefits.length}개 → ${next.length}개 갱신`); out.benefits = next; }
   }
   if (took.has("survivors")) {

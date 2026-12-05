@@ -5,11 +5,11 @@ import { isMap, isScalar, parseDocument } from "yaml";
 import { pathKey, pct, type YamlEdit, type YamlPath } from "@/lib/conditions/yaml";
 import { matchBlocks, splitPaths, under } from "@/lib/conditions/link";
 import { parseRate, parseTimes } from "@/lib/methoddoc/parse";
-import { amountLabel, benefitModels, comboModels, combosOf, daysLabel, eventCauses, pvbLines, rateSymbols, survivorModels, survivorsOf, waitLabel, withFormulas, type BenefitModel, type ComboModel, type SurvivorModel } from "@/lib/methoddoc/formulas";
+import { amountLabel, benefitModels, comboModels, combosOf, daysLabel, eventCauses, isFlow, pvbLines, rateSymbols, survivorModels, survivorsOf, waitLabel, withFormulas, type BenefitModel, type ComboModel, type SurvivorModel } from "@/lib/methoddoc/formulas";
 import { BASE_PREMIUM_DEFAULT, calcSheets, checkFormula, survivorTables, computeByPayMethod, computeSavings, computeSpec, PAY_METHODS, SAVINGS_SCENARIOS, SUM_ASSURED_DEFAULT, type CalcContract, type CalcResult, type CalcSheets, type SavingsResult } from "@/lib/methoddoc/calc";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
 import { subSup } from "@/lib/methoddoc/render";
-import { coverFields, coverTerms, endAgeLabel, MAIN_UNIT, RATE_ROLE_LABEL, unitNames, WHOLE_LIFE_AGE, yearTerm, yearTerms, type AfterSpec, type ComboSpec, type FormulaSpec, type MethodSpec, type RateRole, type Sex } from "@/lib/methoddoc/spec";
+import { coverFields, coverTerms, endAgeLabel, MAIN_UNIT, RATE_ROLE_LABEL, unitNames, WHOLE_LIFE_AGE, yearTerm, yearTerms, type AfterSpec, type BenefitSpec, type ComboSpec, type FormulaSpec, type MethodSpec, type RateRole, type Sex } from "@/lib/methoddoc/spec";
 import { EXPENSE_PRESET } from "@/lib/samples";
 import { newRateId } from "@/lib/sheet";
 import { SECTION_OF } from "@/lib/snippets";
@@ -87,6 +87,8 @@ const WAIT_DAYS: [number, string][] = [[0, "없음"], [30, "30일"], [90, "90일
 const REDUCE_DAYS: [number, string][] = [[0, "없음"], [365, "1년"], [730, "2년"], [1095, "3년"]];
 const REDUCE_PAY: [number, string][] = [[0.25, "25%"], [0.3, "30%"], [0.5, "50%"], [0.7, "70%"]];
 const LIVE_RATIOS: [number, string][] = [[0.01, "1%"], [0.02, "2%"], [0.03, "3%"], [0.05, "5%"], [0.1, "10%"], [0.2, "20%"]];
+/** B02 발생후 보장의 [＋ 더하기] — 필요한 것만 더하고 [빼기]로 숨긴다 */
+const AFTER_SECTIONS = [["lump", "발생 시 일시금"], ["live", "발생후 생존보장 (매월 · 매년)"], ["death", "발생후 사망보장"], ["parts", "함께 묶는 급부"], ["maturity", "만기 지급"]] as const;
 const MATURITY: [number, string][] = [[0.1, "0.1배"], [0.2, "0.2배"], [0.3, "0.3배 (30%)"], [0.5, "0.5배"], [1, "1배 (가입금액)"]];
 /** 시산의 보험가입금액 후보 */
 const SUM_ASSURED: [number, string][] = [[1e7, "1천만원"], [3e7, "3천만원"], [5e7, "5천만원"], [1e8, "1억원"], [2e8, "2억원"], [3e8, "3억원"], [5e8, "5억원"]];
@@ -926,7 +928,8 @@ function BenefitBody({ i, rates, combos, keepCombos, survs, mine, spec, onBenSur
  * 보험금(B01)의 Cx 에 이 배수·면책·삭감을 S_t 로 곱해 보험금의 현가(PVB)를 낸다. 행을 더하면 보험금이 하나 늘고(B01 에서 대상자수를 고른다)
  * 면책(지급 0)과 삭감(계약일부터, 지급률)을 함께 둘 수 있다.
  */
-function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, onBenefits }: { idxs: number[]; spec: MethodSpec; models: BenefitModel[]; show: boolean; addBen: () => void; sumAssured: number;
+function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, onBenefits, pin }: { idxs: number[]; spec: MethodSpec; models: BenefitModel[]; show: boolean; addBen: () => void; sumAssured: number;
+  /** 유지자·합성을 조건에 적는 편집(함께 묶는 급부가 lx(k) · 합성을 가리키기 전에) */ pin: () => YamlEdit[];
   /** 적립형 — 보험료의 배수 보장의 기준(월 기본보험료) */ basePremium?: number;
   /** B01 보험금 카드를 펼친다 — 더한 보장의 대상자수·대상 위험률을 거기서 확인한다 */ onBenefits: () => void }) {
   const f = useForm();
@@ -937,9 +940,16 @@ function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, 
       value: v[k] === undefined ? undefined : k.endsWith("Ratio") ? `${Math.round(v[k]! * 100)}%` : v[k] })));
   };
   const withCur = (opts: [number, string][], v?: number, label: (v: number) => string = daysLabel) => (v && !opts.some(([d]) => d === v) ? [...opts, [v, label(v)] as [number, string]] : opts);
-  // 발생후 보장 — 생존보장(확정 + 생존) · 사망보장(보험기간 또는 발생 뒤 N년). 둘 다 없으면 칸째 지운다
-  const setAfter = (i: number, a: AfterSpec) => f.edit([{ path: ["benefits", i, "after"], value: a.live || a.death
-    ? { ...(a.live ? { live: { ...a.live, ratio: pct(a.live.ratio) } } : {}), ...(a.death ? { death: a.death } : {}), rateIds: a.rateIds } : undefined }]);
+  // 발생후 보장 — 일시금 · 생존보장(매월/매년, 확정 + 생존) · 사망보장(보험기간 또는 발생 뒤 N년). 셋 다 없으면 칸째 지운다
+  const setAfter = (i: number, a: AfterSpec) => f.edit([{ path: ["benefits", i, "after"], value: a.lump || a.live || a.death
+    ? { ...(a.lump ? { lump: a.lump } : {}), ...(a.at ? { at: a.at } : {}), ...(a.live ? { live: { ...a.live, ratio: pct(a.live.ratio) } } : {}),
+      ...(a.death ? { death: a.death } : {}), ...(a.refund && a.lump && a.death ? { refund: true } : {}), rateIds: a.rateIds } : undefined }]);
+  // 함께 묶는 급부 — 유지자·합성이 아직 조건에 안 적혀 있으면 함께 적어 lx(k) · 합성 기호를 고정한다
+  const setParts = (i: number, ps: NonNullable<BenefitSpec["parts"]>) => f.edit([...pin(), { path: ["benefits", i, "parts"],
+    value: ps.length ? ps.map((p) => ({ name: p.name, ...(p.survivorId ? { survivorId: p.survivorId } : {}), rateId: p.rateId, ratio: p.ratio, ...(p.half ? { half: true } : {}) })) : undefined }]);
+  const combos = useMemo(() => comboModels(spec), [spec]), survs = useMemo(() => survivorModels(spec, combos), [spec, combos]);
+  const newPart = (i: number, n: number) => ({ name: `급부 ${n + 1}`, survivorId: models.find((m) => m.idx === i)?.survivor.id ?? survs[0]?.id,
+    rateId: spec.rates.find((r) => r.role === "death")?.id ?? spec.rates[0]?.id ?? "", ratio: 1 });
   const yrs = (v: string) => Math.max(0, Math.min(60, Math.round(Number(v) || 0)));
   const rates = spec.rates.filter((r) => r.role !== "lapse");
   const line = "flex flex-wrap items-center gap-1.5 text-xs", head = "w-24 shrink-0 text-muted-foreground", small = "inp !w-auto !py-0.5 !text-xs";
@@ -982,60 +992,121 @@ function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, 
           })}
         </tbody>
       </table>
-      <details className="rounded border border-border px-2 py-1.5" open={idxs.some((i) => spec.benefits[i]?.after || spec.benefits[i]?.maturity)}>
-        <summary className="cursor-pointer text-xs font-semibold">발생후 보장 · 만기 지급 <span className="font-normal text-muted-foreground">— 발생 뒤 매월 생활비(생존보장) · 사망보험금(사망보장) · 만기 건강관리자금</span></summary>
+      <details className="rounded border border-border px-2 py-1.5" open={idxs.some((i) => isFlow(spec.benefits[i] ?? { name: "", role: "other" }) || spec.benefits[i]?.maturity)}>
+        <summary className="cursor-pointer text-xs font-semibold">발생후 보장 · 함께 묶는 급부 · 만기 지급 <span className="font-normal text-muted-foreground">— 필요한 것만 [＋ 더하기]로: 발생 시 일시금 · 발생 뒤 생활비(생존보장) · 사망보험금(사망보장) · 함께 묶는 급부 · 만기 지급</span></summary>
         {idxs.map((i) => {
           const b = spec.benefits[i];
           if (!b) return null;
-          const a: AfterSpec = b.after ?? { rateIds: [] }, { live, death } = a;
-          const keys = [`benefits[${i}].after`, `benefits[${i}].maturity`, "formula:cover"];
+          const a: AfterSpec = b.after ?? { rateIds: [] }, { live, death } = a, parts = b.parts ?? [];
+          const has = { lump: !!a.lump, live: !!live, death: !!death, parts: parts.length > 0, maturity: !!b.maturity };
+          const keys = [`benefits[${i}].after`, `benefits[${i}].parts`, `benefits[${i}].maturity`, "formula:cover"];
+          const add = (k: keyof typeof has) => k === "lump" ? setAfter(i, { ...a, lump: 1 })
+            : k === "live" ? setAfter(i, { ...a, live: { ratio: 0.1, fixed: 5, years: 5 } })
+            : k === "death" ? setAfter(i, { ...a, death: { multiple: 1 } })
+            : k === "parts" ? setParts(i, [newPart(i, 0)])
+            : f.edit([{ path: ["benefits", i, "maturity"], value: 0.3 }]);
+          const drop = (k: keyof typeof has) => k === "lump" ? setAfter(i, { ...a, lump: undefined, refund: undefined })
+            : k === "live" ? setAfter(i, { ...a, live: undefined })
+            : k === "death" ? setAfter(i, { ...a, death: undefined, refund: undefined })
+            : k === "parts" ? setParts(i, [])
+            : f.edit([{ path: ["benefits", i, "maturity"], value: undefined }]);
+          const x = (k: keyof typeof has, what: string) => <button type="button" className="pane-tool ml-auto" aria-label={`${what} 빼기`} title={`${what}을(를) 이 보장에서 뺍니다`} onClick={() => drop(k)}>빼기</button>;
+          const ratioOpts = (v?: number) => withCur(LIVE_RATIOS, v, (r) => `${Math.round(r * 1e6) / 1e4}%`);
           return (
             <div key={i} className="mt-1.5 space-y-1 border-t border-border pt-1.5" data-path={keys.join("|")} onFocus={() => f.select(keys)}>
-              <b className="text-xs">{b.name}</b>
               <div className={line}>
-                <span className={head}>생존보장</span>매월 보장금액의
-                <select className={small} aria-label="생존보장 지급률" value={live?.ratio ?? 0}
-                  onChange={(e) => { const r = Number(e.target.value); setAfter(i, { ...a, live: r ? { ratio: r, fixed: live?.fixed ?? 5, years: live?.years ?? 5 } : undefined }); }}>
-                  <option value={0}>없음</option>
-                  {withCur(LIVE_RATIOS, live?.ratio, (v) => `${Math.round(v * 1e6) / 1e4}%`).map(([r, l]) => <option key={r} value={r}>{l}</option>)}
+                <b>{b.name}</b>
+                <select className={`${small} ml-auto`} aria-label="발생후 보장 더하기" value="" onChange={(e) => e.target.value && add(e.target.value as keyof typeof has)}>
+                  <option value="">＋ 더하기…</option>
+                  {AFTER_SECTIONS.filter(([k]) => !has[k]).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
-                {live && <>· 확정기간 <input type="number" min={0} className={`${small} w-14`} aria-label="확정기간 (년)" value={live.fixed} onChange={(e) => setAfter(i, { ...a, live: { ...live, fixed: yrs(e.target.value) } })} />년
-                  + 생존기간 <input type="number" min={0} className={`${small} w-14`} aria-label="생존기간 (년)" value={live.years} onChange={(e) => setAfter(i, { ...a, live: { ...live, years: yrs(e.target.value) } })} />년</>}
               </div>
-              <div className={line}>
-                <span className={head}>사망보장</span>
-                <select className={small} aria-label="사망보장 배수" value={death?.multiple ?? 0}
-                  onChange={(e) => { const m = Number(e.target.value); setAfter(i, { ...a, death: m ? { ...death, multiple: m } : undefined }); }}>
-                  <option value={0}>없음</option>
-                  {withCur(MULTIPLES, death?.multiple, (v) => `${v}배`).map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+              {has.lump && <div className={line}>
+                <span className={head}>발생 시 일시금</span>보장금액의
+                <select className={small} aria-label="일시금 배수" value={a.lump} onChange={(e) => setAfter(i, { ...a, lump: Number(e.target.value) })}>
+                  {withCur(MULTIPLES, a.lump, (v) => `${v}배`).map(([m, l]) => <option key={m} value={m}>{l}</option>)}
                 </select>
-                {death && <>
-                  <select className={small} aria-label="사망보장 기간" value={death.years === undefined ? "policy" : "years"}
-                    onChange={(e) => setAfter(i, { ...a, death: e.target.value === "policy" ? { multiple: death.multiple } : { multiple: death.multiple, years: 5 } })}>
-                    <option value="policy">보험기간 끝까지</option>
-                    <option value="years">기타 — 발생 뒤 N년</option>
-                  </select>
-                  {death.years !== undefined && <><input type="number" min={1} className={`${small} w-14`} aria-label="사망보장 기간 (년)" value={death.years}
-                    onChange={(e) => setAfter(i, { ...a, death: { ...death, years: Math.max(1, yrs(e.target.value)) } })} />년</>}
-                </>}
-              </div>
-              {(live || death) && <div className={line}>
+                <span className="text-muted-foreground">면책 · 삭감(위 표)은 이 일시금에 곱합니다</span>
+                {x("lump", "발생 시 일시금")}
+              </div>}
+              {(has.lump || has.live || has.death) && <div className={line}>
+                <span className={head}>발생 시점</span>
+                <select className={small} aria-label="발생 시점" value={a.at ?? ""} onChange={(e) => setAfter(i, { ...a, at: e.target.value === "5/8" ? "5/8" : undefined })}>
+                  <option value="">연도 가운데 (t+½)</option>
+                  <option value="5/8">첫해는 90일 면책 뒤 남은 3/4 의 가운데 (5/8년)</option>
+                </select>
+              </div>}
+              {has.live && live && <div className={line}>
+                <span className={head}>발생후 생존보장</span>
+                <select className={small} aria-label="생존보장 지급 방법" value={live.freq ?? "month"} onChange={(e) => setAfter(i, { ...a, live: { ...live, freq: e.target.value === "year" ? "year" : undefined } })}>
+                  <option value="month">매월</option>
+                  <option value="year">매년</option>
+                </select>보장금액의
+                <select className={small} aria-label="생존보장 지급률" value={live.ratio} onChange={(e) => setAfter(i, { ...a, live: { ...live, ratio: Number(e.target.value) } })}>
+                  {ratioOpts(live.ratio).map(([r, l]) => <option key={r} value={r}>{l}</option>)}
+                </select>
+                · 확정기간 <input type="number" min={0} className={`${small} w-14`} aria-label="확정기간 (년)" value={live.fixed} onChange={(e) => setAfter(i, { ...a, live: { ...live, fixed: yrs(e.target.value) } })} />년
+                + 생존기간 <input type="number" min={0} className={`${small} w-14`} aria-label="생존기간 (년)" value={live.years} onChange={(e) => setAfter(i, { ...a, live: { ...live, years: yrs(e.target.value) } })} />년
+                {x("live", "발생후 생존보장")}
+              </div>}
+              {has.death && death && <div className={line}>
+                <span className={head}>발생후 사망보장</span>
+                <select className={small} aria-label="사망보장 배수" value={death.multiple} onChange={(e) => setAfter(i, { ...a, death: { ...death, multiple: Number(e.target.value) } })}>
+                  {withCur(MULTIPLES, death.multiple, (v) => `${v}배`).map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+                </select>
+                <select className={small} aria-label="사망보장 기간" value={death.years === undefined ? "policy" : "years"}
+                  onChange={(e) => setAfter(i, { ...a, death: e.target.value === "policy" ? { multiple: death.multiple } : { multiple: death.multiple, years: 5 } })}>
+                  <option value="policy">보험기간 끝까지</option>
+                  <option value="years">기타 — 발생 뒤 N년</option>
+                </select>
+                {death.years !== undefined && <><input type="number" min={1} className={`${small} w-14`} aria-label="사망보장 기간 (년)" value={death.years}
+                  onChange={(e) => setAfter(i, { ...a, death: { ...death, years: Math.max(1, yrs(e.target.value)) } })} />년</>}
+                {has.lump && <label className="flex items-center gap-1" title="면책 · 삭감으로 덜 준 일시금을 발생 뒤 사망 때 함께 준다(리필종신보험 ⑤)">
+                  <input type="checkbox" className="accent-[var(--primary)]" aria-label="삭감분 함께" checked={!!a.refund} onChange={(e) => setAfter(i, { ...a, refund: e.target.checked || undefined })} />덜 준 일시금도 사망 때</label>}
+                {x("death", "발생후 사망보장")}
+              </div>}
+              {(has.live || has.death) && <div className={line}>
                 <span className={head}>발생후 사망률</span>
                 {rates.map((r) => (
                   <label key={r.id} className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5">
                     <input type="checkbox" className="accent-[var(--primary)]" checked={a.rateIds.includes(r.id)}
-                      onChange={(e) => setAfter(i, { ...a, rateIds: rates.map((x) => x.id).filter((x) => (x === r.id ? e.target.checked : a.rateIds.includes(x))) })} />
+                      onChange={(e) => setAfter(i, { ...a, rateIds: rates.map((q) => q.id).filter((q) => (q === r.id ? e.target.checked : a.rateIds.includes(q))) })} />
                     {r.name}
                   </label>
                 ))}
               </div>}
-              {(live || death) && <p className="fld-hint">고른 위험률은 M04 표의 차례대로 경과 0년, 1년, … — 마지막 것은 그 뒤(종국)에도 진단 나이부터 나이를 따라 씁니다.
+              {(has.live || has.death) && <p className="fld-hint">고른 위험률은 M04 표의 차례대로 경과 0년, 1년, … — 마지막 것은 그 뒤(종국)에도 진단 나이부터 나이를 따라 씁니다.
                 {!a.rateIds.length && (death ? " 사망보장은 발생후 사망률을 골라야 계산됩니다." : " 고르지 않으면 생존기간도 확정으로 봅니다.")}</p>}
-              <div className={line}>
-                <span className={head}>만기 지급 배수</span>
+              {has.parts && <div className="space-y-1">
+                <div className={line}><span className={head}>함께 묶는 급부</span>
+                  <span className="text-muted-foreground">대상자수 × 대상 위험률 × 배수 — 같은 보험료로 함께 낸다</span>
+                  <button type="button" className="pane-tool" onClick={() => setParts(i, [...parts, newPart(i, parts.length)])}>＋ 급부</button>
+                  {x("parts", "함께 묶는 급부")}</div>
+                {parts.map((p, k) => (
+                  <div key={k} className={`${line} pl-24`}>
+                    <input className={`${small} w-28`} aria-label="급부 이름" value={p.name} onChange={(e) => setParts(i, parts.map((q, j) => (j === k ? { ...q, name: e.target.value } : q)))} />
+                    <select className={small} aria-label="급부 대상자수" value={p.survivorId ?? models.find((m) => m.idx === i)?.survivor.id ?? ""} onChange={(e) => setParts(i, parts.map((q, j) => (j === k ? { ...q, survivorId: e.target.value } : q)))}>
+                      {survs.map((s) => <option key={s.id} value={s.id}>lx({s.k})({s.label})</option>)}
+                    </select>×
+                    <select className={small} aria-label="급부 대상 위험률" value={p.rateId} onChange={(e) => setParts(i, parts.map((q, j) => (j === k ? { ...q, rateId: e.target.value } : q)))}>
+                      <optgroup label="위험률 (M04)">{rates.map((r) => <option key={r.id} value={r.id}>{rateLabel(spec, r)}</option>)}</optgroup>
+                      {combos.length > 0 && <optgroup label="위험률 합성 (C01)">{combos.map((c) => <option key={c.id} value={c.id}>{comboName(c)}</option>)}</optgroup>}
+                    </select>×
+                    <select className={small} aria-label="급부 배수" value={p.ratio} onChange={(e) => setParts(i, parts.map((q, j) => (j === k ? { ...q, ratio: Number(e.target.value) } : q)))}>
+                      {withCur(MULTIPLES, p.ratio, (v) => `${v}배`).map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+                    </select>
+                    <label className="flex items-center gap-1" title="이 보장의 발생과 같은 해에 겹치는 몫의 절반을 뺀다 — ( 1 − 발생률/2 )">
+                      <input type="checkbox" className="accent-[var(--primary)]" aria-label="발생과 겹치는 몫 절반 뺌" checked={!!p.half} onChange={(e) => setParts(i, parts.map((q, j) => (j === k ? { ...q, half: e.target.checked || undefined } : q)))} />겹침 절반 뺌</label>
+                    <button type="button" className="pane-tool" aria-label={`${p.name} 빼기`} onClick={() => setParts(i, parts.filter((_, j) => j !== k))}>×</button>
+                  </div>
+                ))}
+              </div>}
+              {has.maturity && <div className={line}>
+                <span className={head}>만기 지급</span>
                 <Sel p={["benefits", i, "maturity"]} label="만기 지급 배수" options={MATURITY} bare />
                 <span className="text-muted-foreground">만기까지 보험금 사유가 없으면 보장금액 × 배수</span>
-              </div>
+                {x("maturity", "만기 지급")}
+              </div>}
             </div>
           );
         })}
@@ -1541,7 +1612,7 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
       status: unitBens.length ? "done" : "editing",
       summary: [...unitBens.slice(0, 3).map((x) => `${x.name} ${x.multiple !== undefined ? `${x.base === "premium" ? "보험료 " : ""}${x.multiple}배` : amountLabel(x)}${x.waitDays ? ` · ${waitLabel(x)}` : ""}`), unitBens.length > 3 ? `외 ${unitBens.length - 3}` : ""],
       help: "산출방법서 마. 보장입니다. 보장마다 한 행 — 보장금액 기준(정액 = 가입금액 · 보험료의 배수 — 적립형은 기본보험료, 보장성은 이 계약 단위 정액 보장의 1회 보험료 합)과 배수(보장금액 = 기준 × 배수), 면책(그 기간 지급 0), 삭감기간(계약일부터)과 그 동안의 지급률을 한꺼번에 정합니다. 이 값이 보장금액의 배수 S_t 가 되어 보험금(B01)의 Cx 와 곱해 보험금의 현가 PVB 를 냅니다. [＋ 보장] 으로 보장을 더하면 보험금 카드에서 대상자수를 고릅니다.",
-      body: <CoverBody idxs={unitIdxs} spec={sp} models={benefitModels(sp)} show={formulasOn.includes("B02")} addBen={() => addBen(savings ? "death" : "incidence")} sumAssured={sumAssured} {...(savings ? { basePremium } : {})} onBenefits={() => openCard("B01")} /> },
+      body: <CoverBody idxs={unitIdxs} spec={sp} models={benefitModels(sp)} show={formulasOn.includes("B02")} addBen={() => addBen(savings ? "death" : "incidence")} sumAssured={sumAssured} {...(savings ? { basePremium } : {})} onBenefits={() => openCard("B01")} pin={() => [...keepCombos(), ...(sp.survivors ? [] : survEdits(cur(), sv0.benefitOf))]} /> },
     { id: "M07", code: "M07", title: "보험료의 계산 (P · G · 10만원당)", paths: ["formula:pv.NStar", "formula:premium"], formulas: true, status: calc.errors.length ? "error" : "done",
       message: calc.errors.length ? `식으로 계산할 수 없습니다 — ${calc.errors[0]}` : undefined,
       summary: ["P · 기준연납 · G · 반올림", unitCalc.length ? `10만원당 ${won0(unitCalc.reduce((s, x) => s + x.per100k, 0))}원` : "", editChip(edited(/^premium:/))],

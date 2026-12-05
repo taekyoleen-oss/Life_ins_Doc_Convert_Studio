@@ -1043,13 +1043,13 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const afHead = await lc.$$eval(".doc-body table", (ts) => { const t = ts.find((x) => x.textContent.includes("생존보장 지급률")); return t ? [...t.querySelectorAll("tr")].map((r) => r.textContent.replace(/\s+/g, " ").trim()) : []; });
   ok("생활비암보험 B02 발생후 보장: 생존보장 10% · 확정 5년 + 생존 5년 · 사망보장 없음 · 발생후 사망률 9개 · 만기 0.3배, 산출방법서 마. 보장에 발생후 보장 표",
     (await lc.inputValue(af("생존보장 지급률"))) === "0.1" && (await lc.inputValue(af("확정기간 (년)"))) === "5" && (await lc.inputValue(af("생존기간 (년)"))) === "5"
-    && (await lc.inputValue(af("사망보장 배수"))) === "0" && (await lc.locator(".card[data-card=B02] details input[type=checkbox]:checked").count()) === 9
+    && (await lc.locator(af("사망보장 배수")).count()) === 0 && (await lc.locator(".card[data-card=B02] details input[type=checkbox]:checked").count()) === 9
     && (await lc.inputValue(af("만기 지급 배수"))) === "0.3" && afHead.length === 2 && afHead[1].includes("10%") && afHead[1].includes("보험기간") === false,
     afHead.join(" / "));
   await lc.fill(af("확정기간 (년)"), "3");
   await lc.waitForTimeout(500);
   const lcFix3 = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
-  await lc.selectOption(af("사망보장 배수"), "1");
+  await lc.selectOption(af("발생후 보장 더하기"), "death");             // [＋ 더하기] → 발생후 사망보장 1배(보험기간)
   await lc.waitForTimeout(500);
   const lcDeath = (await lc.textContent(".trial-bar")).replace(/\s+/g, " ");
   await lc.selectOption(af("사망보장 기간"), "years");
@@ -1059,7 +1059,47 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("생활비암보험 B02: 확정기간 3년 → 10만원당이 423 보다 싸고, 사망보장 1배(보험기간)를 더하면 비싸지며, 기타 → 산출방법서에 \"발생 뒤 5년\"",
     p100(lcFix3) < 423 && p100(lcDeath) > p100(lcFix3) && lcDoc2.includes("발생 뒤 5년") && lcDoc2.includes("사망보장"),
     `${p100(lcFix3)} → ${p100(lcDeath)} · 발생 뒤 5년 ${lcDoc2.includes("발생 뒤 5년")}`);
+  // 생존보장 지급 방법 매월 → 매년(10%를 해마다 한 번) — 산출방법서 표에 "매년 10%", 보험료가 싸진다 · [빼기]로 사망보장을 숨기면 그 칸이 없어진다
+  const lcBefore = p100((await lc.textContent(".trial-bar")).replace(/\s+/g, " "));
+  await lc.selectOption(af("생존보장 지급 방법"), "year");
+  await lc.waitForTimeout(500);
+  const lcYear = p100((await lc.textContent(".trial-bar")).replace(/\s+/g, " "));
+  const lcDoc3 = await lc.textContent(".doc-body");
+  await lc.click(af("발생후 사망보장 빼기"));
+  await lc.waitForTimeout(500);
+  ok("생활비암보험 B02: 생존보장 매년 → 산출방법서 \"매년 10%\" · 보험료가 싸지고, [빼기] → 사망보장 칸이 숨는다",
+    lcDoc3.includes("매년 10%") && lcYear < lcBefore && (await lc.locator(af("사망보장 배수")).count()) === 0,
+    `${lcBefore} → ${lcYear} · 매년 ${lcDoc3.includes("매년 10%")}`);
   await lc.close();
+
+  // 23) 리필종신보험 — 강의 「보장별」 순서: 발생자수 → 일시금 · 발생후 사망(리필) + 함께 묶는 사망 급부 둘, 카드 B02 에서 더하고 빼기
+  const rw = await b.newPage({ viewport: { width: 1500, height: 900 } });
+  rw.on("pageerror", (e) => errs.push("pageerror " + e.message));
+  rw.on("console", (m) => { if (m.type() === "error") errs.push("console " + m.text()); });
+  await rw.goto("http://localhost:3217/?sample=refillWhole", { waitUntil: "networkidle" });
+  await rw.waitForFunction(() => document.querySelector(".doc-body h1")?.textContent.includes("리필종신보험"));
+  await rw.waitForTimeout(900);
+  const rwBar = (await rw.textContent(".trial-bar")).replace(/\s+/g, " ");
+  const rwDoc = await rw.textContent(".doc-body");
+  await rw.click(".card[data-card=B02] .card-head");
+  await rw.waitForTimeout(400);
+  const rf = (l) => `.card[data-card=B02] [aria-label='${l}']`;
+  ok("리필종신보험: 10만원당 419 · 산출방법서 라. 발생자의 현가 · 발생후 사망 · 함께 묶는 급부, B02 일시금 1배 · 첫해 5/8년 · 사망보장 0.5배 · 함께 묶는 급부 둘",
+    p100(rwBar) === 419 && ["발생자의 현가", "발생후 사망", "함께 묶는 급부", "첫해 5/8년"].every((w) => rwDoc.includes(w))
+    && (await rw.inputValue(rf("일시금 배수"))) === "1" && (await rw.inputValue(rf("발생 시점"))) === "5/8" && (await rw.inputValue(rf("사망보장 배수"))) === "0.5"
+    && (await rw.locator(rf("급부 배수")).count()) === 2 && (await rw.locator(rf("생존보장 지급률")).count()) === 0,
+    `${p100(rwBar)} · ${["발생자의 현가", "발생후 사망", "함께 묶는 급부", "첫해 5/8년"].map((w) => rwDoc.includes(w)).join(",")}`);
+  await rw.click(rf("일반 사망 빼기"));                                  // ① 일반 사망 50% 를 빼면 보험료가 싸진다
+  await rw.waitForTimeout(500);
+  const rwLess = p100((await rw.textContent(".trial-bar")).replace(/\s+/g, " "));
+  await rw.selectOption(rf("발생후 보장 더하기"), "live");                // 생활비(생존보장)를 더하면 비싸진다 — 같은 발생자에 생존자 수를 센다
+  await rw.waitForTimeout(500);
+  const rwLive = p100((await rw.textContent(".trial-bar")).replace(/\s+/g, " "));
+  const rwDoc2 = await rw.textContent(".doc-body");
+  ok("리필종신보험 B02: 함께 묶는 급부 하나를 빼면 싸지고, 생존보장을 더하면 비싸지며 라. 에 발생후 생존 줄",
+    rwLess < 419 && rwLive > rwLess && rwDoc2.includes("발생후 생존") && (await rw.locator(rf("급부 배수")).count()) === 1,
+    `419 → ${rwLess} → ${rwLive}`);
+  await rw.close();
   // 예전 판(암발생후 사망률 없음) 생활비암보험이 자동 저장된 브라우저 — 새로 고치면 한 번 새 샘플 세트로 열고 예전 것은 최근 작업에
   const lo = await b.newPage({ viewport: { width: 1500, height: 900 } });
   await lo.goto("http://localhost:3217/", { waitUntil: "networkidle" });

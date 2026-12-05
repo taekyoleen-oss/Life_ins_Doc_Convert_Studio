@@ -40,7 +40,7 @@ describe("생활비암보험", () => {
     const sh = calcSheets(spec, { sex: "M", age: 40, payYears: 15, freq: 12, sumAssured: 1e8 }).sheets[0];
     expect(sh.warnings).toEqual([]);
     const syms = sh.cols.map((c) => c.sym);
-    for (const s of ["l^{(1)}", "l^{(2)}", "R^{(1)}", "R^{(2)}", "qd0", "qd8", "p5", "p9", "a"]) expect(syms).toContain(s);
+    for (const s of ["l^{(1)}", "l^{(2)}", "R^{(1)}", "R^{(2)}", "qd0", "qd8", "p5", "p9", "a^{(생존)}", "C^{(발생)}", "C^{(생존)}"]) expect(syms).toContain(s);
     expect(sh.scalars.find((x) => x.sym === "h")?.value).toBeCloseTo(11.824877106182962, 12);   // 월 생활비 1년분의 연초 현가(단리)
     expect(sh.cols.find((c) => c.sym === "S")!.values.slice(0, 3)).toEqual([0.375, 0.5, 1]);    // 90일 면책 · 2년 50% 삭감
     expect(sh.cols.find((c) => c.sym === "V")!.values[15]).toBeCloseTo(0.3, 12);                 // 만기 — 건강관리자금 30%
@@ -63,16 +63,24 @@ describe("발생후 보장", () => {
   const direct = (t: number, af: AfterSpec) => {
     const k = 40 + t;
     let a = 0, live = 1;
+    const yr = af.live?.freq === "year" ? 1 : h;                   // 매년이면 해마다 한 번(발생 때 첫 회), 매월이면 월초 지급 1년분 h
     for (let s = 0; s < 60; s++) {
-      if (af.live && s < af.live.fixed) a += af.live.ratio * h * v ** s;
-      else if (af.live && s < af.live.fixed + af.live.years) a += af.live.ratio * h * live * v ** s;
+      if (af.live && s < af.live.fixed) a += af.live.ratio * yr * v ** s;
+      else if (af.live && s < af.live.fixed + af.live.years) a += af.live.ratio * yr * live * v ** s;
       const cover = af.death && (af.death.years === undefined ? t + s < n : s < af.death.years);
       if (cover) a += af.death!.multiple * live * qd(s, k) * v ** (s + 0.5);
       live *= 1 - qd(s, k);
     }
     return a;
   };
-  const aCol = (sp: MethodSpec) => { const sh = calcSheets(sp, C).sheets[0]; expect(sh.warnings).toEqual([]); return sh.cols.find((c) => c.sym === "a")!.values; };
+  /** 발생 시점 현가 a = 생존보장 a^{(생존)} + 사망보장 배수 × A0 (강의 순서로 나눈 두 열) */
+  const aCol = (sp: MethodSpec) => {
+    const sh = calcSheets(sp, C).sheets[0];
+    expect(sh.warnings).toEqual([]);
+    const col = (s: string) => sh.cols.find((c) => c.sym === s)?.values;
+    const live = col("a^{(생존)}"), A0 = col("A0"), k = sp.benefits[0].after!.death?.multiple ?? 0;
+    return Array.from({ length: n }, (_, t) => (live?.[t] ?? 0) + k * (A0?.[t] ?? 0));
+  };
   const cases: [string, AfterSpec, number[]][] = [
     ["생존보장 (샘플 그대로 — 확정 5년 + 생존 5년)", spec.benefits[0].after!, [0, 7, 14]],
     ["생존보장이 종국 열까지 — 확정 2년 + 생존 12년", { live: { ratio: 0.1, fixed: 2, years: 12 }, rateIds: RATES }, [0, 5, 10]],
@@ -81,6 +89,7 @@ describe("발생후 보장", () => {
     ["사망보장 발생 뒤 9년 (마지막 열까지)", { death: { multiple: 1, years: 9 }, rateIds: RATES }, [0, 14]],
     ["사망보장 발생 뒤 12년 (종국 열)", { death: { multiple: 1, years: 12 }, rateIds: RATES }, [0, 6, 12]],
     ["생존 + 사망 함께", { live: { ratio: 0.05, fixed: 3, years: 7 }, death: { multiple: 0.5 }, rateIds: RATES }, [0, 8, 14]],
+    ["생존보장 매년 — 확정 3년 + 생존 7년", { live: { ratio: 0.2, fixed: 3, years: 7, freq: "year" }, rateIds: RATES }, [0, 7, 14]],
   ];
   it.each(cases)("%s — a 가 따로 센 값과 같다", (_name, af, ts) => {
     const a = aCol(with_(af));
