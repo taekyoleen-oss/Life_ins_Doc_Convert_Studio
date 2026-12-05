@@ -7,7 +7,7 @@ import { parseMethodDoc } from "@/lib/methoddoc/parse";
 import { docToMarkdown, renderMethodDoc } from "@/lib/methoddoc/render";
 import { rateTable } from "@/lib/methoddoc/spec";
 import { SAMPLES } from "@/lib/samples";
-import { addEmptyColumn, attachTables, autoMap, linkGroups, linkNote, newRateId, ratesWithoutTable, setCell, setHead, sheetFromDoc, sheetFromText, unlinkRate, unlinkedGroups, type SheetState } from "@/lib/sheet";
+import { addEmptyColumn, attachTables, autoMap, baseName, linkGroups, linkNote, newRateId, ratesWithoutTable, setCell, setHead, sexOf, sheetFromDoc, sheetFromText, unlinkRate, unlinkedGroups, type SheetState } from "@/lib/sheet";
 
 /**
  * 위험률 표 ↔ 조건(M04) ↔ 산출방법서 ↔ 계산 앱(JSON) 이 하나로 움직이는지 — samples/08_위험률표_종합_남녀.csv 로.
@@ -67,6 +67,11 @@ describe("표를 올리면 — 이름으로 잇고, 없는 이름은 새 위험�
     expect(ids(st).slice(0, 4)).toEqual(["age", "qM", "qF", "skip"]);
     expect(ids(st)[7]).toBe("r80");
     expect(unlinkedGroups(st, spec.rates).map((g) => g.name)).toEqual(["2대질병 발생률", "3대질병 발생률", "암발생률"]);
+  });
+
+  it("성별은 머리글 끝의 표시가 먼저 — 이름 안의 '여성' 에 남 열이 여로 읽히지 않는다", () => {
+    expect(["여성유방암·전립선암 발생비율(남)", "여성유방암·전립선암 발생비율(여)", "사망률_F", "남자 사망률", "여자 암발생률"].map((h) => [sexOf(h), baseName(h)]))
+      .toEqual([["M", "여성유방암·전립선암 발생비율"], ["F", "여성유방암·전립선암 발생비율"], ["F", "사망률"], ["M", "사망률"], ["F", "암발생률"]]);
   });
 });
 

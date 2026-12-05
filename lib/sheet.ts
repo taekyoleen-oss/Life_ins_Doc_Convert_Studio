@@ -110,13 +110,17 @@ export async function sheetFromFile(file: File): Promise<Sheet> {
 }
 
 // ── 열 → 조건 ───────────────────────────────────────────────────────────────
+// 성별 표시가 분명한 머리글("…(남)" · "…_여") — 이름 안의 글자("여성유방암·전립선암 발생비율(남)")보다 먼저 본다
+const SEX_MARK = /\s*[([]\s*(남|여|M|F)\s*[)\]]\s*$|[\s_-](남|여|M|F)$/;
 export function sexOf(head: string): Sex | undefined {
+  const m = SEX_MARK.exec(head);
+  if (m) return /여|F/.test(m[1] ?? m[2]) ? "F" : "M";
   if (/여|female/i.test(head) || /(^|[^A-Za-z])F($|[^A-Za-z])/.test(head)) return "F";
   if (/남|male/i.test(head) || /(^|[^A-Za-z])M($|[^A-Za-z])/.test(head)) return "M";
   return undefined;
 }
 /** "사망률(남)" · "암발생률_여" · "남자 사망률" → 성별을 뺀 이름 */
-export const baseName = (head: string) => head
+export const baseName = (head: string) => SEX_MARK.test(head) ? head.replace(SEX_MARK, "").trim() || head.trim() : head
   .replace(/(남자|여자|남성|여성|female|male)/gi, "").replace(/[([]\s*(남|여|M|F)\s*[)\]]/g, "")
   .replace(/(^|[\s_-])(남|여|M|F)$/, "").replace(/^(남|여|M|F)[\s_-]/, "").replace(/^[\s_-]+|[\s_-]+$/g, "") || head.trim();
 

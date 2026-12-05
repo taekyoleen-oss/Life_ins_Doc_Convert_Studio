@@ -1084,8 +1084,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await rw.click(".card[data-card=B02] .card-head");
   await rw.waitForTimeout(400);
   const rf = (l) => `.card[data-card=B02] [aria-label='${l}']`;
-  ok("리필종신보험: 10만원당 419 · 산출방법서 라. 발생자의 현가 · 발생후 사망 · 함께 묶는 급부, B02 일시금 1배 · 첫해 5/8년 · 사망보장 0.5배 · 함께 묶는 급부 둘",
-    p100(rwBar) === 419 && ["발생자의 현가", "발생후 사망", "함께 묶는 급부", "첫해 5/8년"].every((w) => rwDoc.includes(w))
+  ok("리필종신보험: 10만원당 420 · 산출방법서 라. 발생자의 현가 · 발생후 사망 · 함께 묶는 급부, B02 일시금 1배 · 첫해 5/8년 · 사망보장 0.5배 · 함께 묶는 급부 둘",
+    p100(rwBar) === 420 && ["발생자의 현가", "발생후 사망", "함께 묶는 급부", "첫해 5/8년"].every((w) => rwDoc.includes(w))
     && (await rw.inputValue(rf("일시금 배수"))) === "1" && (await rw.inputValue(rf("발생 시점"))) === "5/8" && (await rw.inputValue(rf("사망보장 배수"))) === "0.5"
     && (await rw.locator(rf("급부 배수")).count()) === 2 && (await rw.locator(rf("생존보장 지급률")).count()) === 0,
     `${p100(rwBar)} · ${["발생자의 현가", "발생후 사망", "함께 묶는 급부", "첫해 5/8년"].map((w) => rwDoc.includes(w)).join(",")}`);
@@ -1097,8 +1097,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const rwLive = p100((await rw.textContent(".trial-bar")).replace(/\s+/g, " "));
   const rwDoc2 = await rw.textContent(".doc-body");
   ok("리필종신보험 B02: 함께 묶는 급부 하나를 빼면 싸지고, 생존보장을 더하면 비싸지며 라. 에 발생후 생존 줄",
-    rwLess < 419 && rwLive > rwLess && rwDoc2.includes("발생후 생존") && (await rw.locator(rf("급부 배수")).count()) === 1,
-    `419 → ${rwLess} → ${rwLive}`);
+    rwLess < 420 && rwLive > rwLess && rwDoc2.includes("발생후 생존") && (await rw.locator(rf("급부 배수")).count()) === 1,
+    `420 → ${rwLess} → ${rwLive}`);
   await rw.close();
   // 예전 판(암발생후 사망률 없음) 생활비암보험이 자동 저장된 브라우저 — 새로 고치면 한 번 새 샘플 세트로 열고 예전 것은 최근 작업에
   const lo = await b.newPage({ viewport: { width: 1500, height: 900 } });

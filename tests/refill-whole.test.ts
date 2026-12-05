@@ -66,8 +66,8 @@ describe("리필종신보험", () => {
   it("10만원당 보험료 (가상 위험률)", () => {
     const at = (sex: "M" | "F", age: number, payYears: number, freq: number) => computeSpec(spec, { sex, age, payYears, freq, sumAssured: 1e8 });
     expect([at("M", 40, 20, 12), at("F", 40, 20, 12), at("M", 40, 10, 12), at("M", 50, 15, 12), at("M", 40, 20, 1)].map((r) => [r.benefits[0].per100k, r.errors]))
-      .toEqual([[419, []], [336, []], [715, []], [665, []], [4953, []]]);       // 남 40세 20년납 월납 — 가입금액 1억 → 월 419,000원
-    expect(computeSpec(spec, contract).benefits[0].premium).toBe(419000);
+      .toEqual([[420, []], [343, []], [716, []], [667, []], [4963, []]]);       // 남 40세 20년납 월납 — 가입금액 1억 → 월 420,000원
+    expect(computeSpec(spec, contract).benefits[0].premium).toBe(420000);
   });
   it("경고 없이 표를 세운다 — 발생자수 · 진단 뒤 사망보험금 현가 A0 ~ A19 · 함께 묶는 급부", () => {
     const sh = calcSheets(spec, contract).sheets[0];
