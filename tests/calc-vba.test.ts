@@ -7,6 +7,7 @@ import { calcVba, calcXlsm, vbaBytes, vbaNum } from "@/lib/methoddoc/calc-vba";
 import { calcSheets, computeSavings, SAVINGS_SCENARIOS, yearRows } from "@/lib/methoddoc/calc";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { SAMPLES } from "@/lib/samples";
+import { rateTable, type MethodSpec } from "@/lib/methoddoc/spec";
 import { attachTables, sampleSheet } from "@/lib/sheet";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 
@@ -18,11 +19,16 @@ const contract = { sex: "M" as const, age: 40, payYears: 20, freq: 12, sumAssure
 const specOf = (yaml: string) => { const sp = yamlToSpec(yaml).spec; return attachTables(sp, sampleSheet(sp.rates, BASE_RATES_CSV)); };
 const CSCRIPT = "C:/Windows/System32/cscript.exe";
 
-/** VBA → VBScript: 엑셀 전용(시트에 쓰기 · MsgBox)을 빼고 형 · 범위 · # 를 뗀다 */
-function toVbs(vba: string): string {
+/** VBA → VBScript: 엑셀 전용(시트 읽기 · 쓰기 · MsgBox)을 빼고 형 · 범위 · # 를 뗀다.
+ *  「위험률」 장 대신 LoadRates 가 읽는 열(`PfLoadCol tb_X, "<id> " & sx`)을 같은 값으로 채운다 */
+function toVbs(vba: string, sp: MethodSpec): string {
   let s = vba.replace(/\r\n/g, "\n").replace(/^Attribute .*\n/m, "");
-  for (const p of ["LifeCalc_Run", "LifeCalc_Write", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol"]) s = s.replace(new RegExp(`(Public|Private) (Sub|Function) ${p}\\b[\\s\\S]*?\\nEnd (Sub|Function)\\n`), "");
-  s += "Sub PfReadBook()\nEnd Sub\n";   // 엑셀 장을 읽는 부분 — VBScript 에는 장이 없다
+  const loads = [...s.matchAll(/PfLoadCol (\w+), "(\S+) " & sx/g)].map((m) => {
+    const t = rateTable(sp.rates.find((r) => r.id === m[2])!, contract.sex)!;
+    return [`ReDim ${m[1]}(${Math.max(...t.ages)})`, ...t.ages.map((a, k) => `${m[1]}(${a}) = ${vbaNum(t.values[k])}`)].join("\n");
+  });
+  for (const p of ["LifeCalc_Run", "LifeCalc_Write", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol", "LoadRates"]) s = s.replace(new RegExp(`(Public|Private) (Sub|Function) ${p}\\b[\\s\\S]*?\\nEnd (Sub|Function)\\n`), "");
+  s += `Sub PfReadBook()\nEnd Sub\nSub LoadRates()\n${loads.join("\n")}\nEnd Sub\n`;   // 엑셀 장을 읽는 부분 — VBScript 에는 장이 없다
   return s.replace(/ As (Double|Long|Variant|String|Boolean|Integer|Worksheet)\b/g, "")
     .replace(/(\(|, )[01] To /g, "$1")
     .replace(/^(\s*)Next \w+$/gm, "$1Next")
@@ -42,6 +48,10 @@ describe("보험료 계산 → VBA", () => {
     expect(text).toContain("' === M07 순보험료·영업보험료 ===");
     expect(text).toMatch(/s_l_1\(t \+ 1\) = \(s_l_1\(t\) \* \(1# - s_Q_1\(t\)\)\)/);   // l_{x+t+1} = l_{x+t} × ( 1 − Q_{x+t} )
     expect(text).toContain("Private Function PfRoundHU(");
+    // 위험률은 「위험률」 장에서 한 번 읽어 모든 보장이 함께 쓴다 — 코드에 값을 적지 않는다
+    expect(text).not.toMatch(/LoadRate_|tb_\w+\(\d+\) = /);
+    expect(text.match(/^ {4}LoadRates\r?$/gm)?.length).toBe(1);
+    expect(text).toMatch(/PfLoadCol tb_\w+, "\w+ " & sx/);
     expect(text.split("\r\n").every((l) => l.length < 1023)).toBe(true);
     expect(text).not.toMatch(/[—–−═]/);
   });
@@ -82,7 +92,7 @@ describe("보험료 계산 → VBA", () => {
       : `LifeCalc_Compute\nDim i, t\nFor i = 1 To PF_K\nWScript.Echo "R " & i & " " & rsPer100k(i) & " " & rsPrem(i) & " " & rsNstar(i) & " " & rsPVB(i)\nFor t = 0 To rsN(i)\nWScript.Echo "V " & i & " " & t & " " & rsV(i, t)\nNext\nNext\n`;
     const dir = mkdtempSync(join(tmpdir(), "calc-vba-"));
     const file = join(dir, "calc.vbs");
-    writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${toVbs(vba.text)}\n${drive}`.replace(/\n/g, "\r\n"), "utf16le")]));
+    writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${toVbs(vba.text, sp)}\n${drive}`.replace(/\n/g, "\r\n"), "utf16le")]));
     const r = spawnSync(CSCRIPT, ["//nologo", file], { encoding: "utf8" });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     const rows = r.stdout.split(/\r?\n/).filter(Boolean).map((l) => l.split(" "));

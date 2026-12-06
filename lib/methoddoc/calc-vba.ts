@@ -202,15 +202,14 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
   const extra = new Map<string, string>();
   for (const it of first?.inputs ?? []) if (it.sym && !ENGINE[it.sym]) { const nm = names.get(`e:${it.sym}`, ascii(it.sym)); extra.set(it.sym, nm); scalars.add(nm); }
 
-  // 위험률 표 — 쓰는 것만(이름으로 찾는다, 파이썬과 같다). 적용해지율 w 처럼 표가 없는 것은 값으로
-  const tableOf = new Map<string, { id: string; tb: string; proc: string; ages: number[]; values: number[]; source: string }>();
+  // 위험률 표 — 쓰는 것만(이름으로 찾는다, 파이썬과 같다). 값은 엑셀 「위험률」 장에서 한 번 읽어 모든 보장이 함께 쓴다(LoadRates).
+  // 적용해지율 w 처럼 표가 없는 것은 값으로
+  const tableOf = new Map<string, { id: string; tb: string; source: string }>();
   for (const s of sheets) for (const col of s.cols) {
     if (col.kind !== "rate" || col.sym === "w" || tableOf.has(col.label)) continue;
     const r = spec.rates.find((x) => x.name === col.label);
-    const t = r && rateTable(r, sex);
-    if (!r || !t?.ages.length) continue;
-    const id = ascii(r.id);
-    tableOf.set(col.label, { id: r.id, tb: names.get(`tb:${r.id}`, `tb_${id}`), proc: names.get(`lr:${r.id}`, `LoadRate_${id}`), ages: t.ages, values: t.values, source: r.source ?? "" });
+    if (!r || !(rateTable(r, "M")?.ages.length || rateTable(r, "F")?.ages.length)) continue;   // 「위험률」 장에 실리는 것(calc-xlsx rateSheet)과 같은 조건
+    tableOf.set(col.label, { id: r.id, tb: names.get(`tb:${r.id}`, `tb_${ascii(r.id)}`), source: r.source ?? "" });
   }
 
   const subs: string[] = [];
@@ -395,7 +394,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `'         계약 단위 합계를 엑셀 수식 시트의 값(이름 per100k_N · prem_N)과 견준다.`,
     `' 읽는 법: "' ▶ 이름 - 기호 뜻" 다음 줄이 산출방법서의 식, 그 아래가 같은 식을 옮긴 코드다.`,
     `'         s_X(t) 는 가입 후 t 년 지난 해의 값(나이 x + t), k_X 는 한 값, r_X 는 위험률 계열, tb_X 는 위험률 표(연령 → 값).`,
-    `'         값은 계약·기초율(LifeCalc_Compute 맨 위)과 위험률 표(LoadRate_*)뿐이고 나머지는 모두 식이다.`,
+    `'         값은 계약·기초율(「조건」 장)과 위험률 표(「위험률」 장 - LoadRates 가 한 번 읽어 모든 보장이 함께 쓴다)뿐이고 나머지는 모두 식이다.`,
     `'         보장기간 n 은 가입나이에 따라 달라진다 - 나이를 바꾸려면 앱에서 다시 내려받는다.`,
     BAR,
     `Option Explicit`,
@@ -432,27 +431,24 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `    v_disc = 1# / (1# + i_rate)   ' 현가율 - 1년 뒤의 1원을 지금 가치로`,
     `    rho = ${vbaNum(spec.basis.lowRatio ?? 0)}   ' 저해지·무해지 - 납입기간 중 해지환급금 비율 (표준형 0)`,
     ...ind([...extra.entries()].map(([sym, nm]) => `${nm} = ${vbaNum(((first?.inputs ?? []).find((x) => x.sym === sym)?.value as number) ?? 0)}   ' ${sym}`)),
-    `    ' === ${CARD.rates} ${STEPS.rates.name} ===`,
+    `    PfReadBook   ' 이 파일의 「조건」 장이 있으면 그 값으로 (엑셀 수식과 같은 값)`,
+    `    ' === ${CARD.rates} ${STEPS.rates.name} - 「위험률」 장에서 한 번 읽어 모든 보장이 함께 쓴다 ===`,
     `    LoadRates`,
-    `    PfReadBook   ' 이 파일의 「조건」 · 「위험률」 장이 있으면 그 값으로 (엑셀 수식과 같은 값)`,
     `    ' === 보장마다 (조건 → 유지자 → 보험금 → 보장 → 납입 → 보험료 → 준비금·환급금) ===`,
     ...ind(calls),
     `End Sub`,
     ``,
     ...subs,
     ...head(STEPS.rates.name, "rates"),
+    `' 「위험률」 장(4행 열쇠 "<기호> 남/여", 5행부터 연령)에서 성별(「조건」 sex_col)에 맞는 열을 읽는다.`,
+    `' 표(tb_*)는 한 번만 채우고 주계약 · 특약의 모든 보장이 함께 쓴다 - 보장마다 다시 읽지 않는다.`,
     `Private Sub LoadRates()`,
-    `    ' === ${CARD.rates} ${STEPS.rates.name} (${sex === "F" ? "여" : "남"}자 표) ===`,
-    ...ind([...tableOf.values()].map((t) => t.proc)),
+    `    ' === ${CARD.rates} ${STEPS.rates.name} ===`,
+    `    Dim sx As String`,
+    `    If PfNum("sex_col", ${sex === "F" ? 2 : 1}) = 2 Then sx = "여" Else sx = "남"`,
+    ...ind([...tableOf.entries()].map(([name, t]) => `PfLoadCol ${t.tb}, "${t.id} " & sx   ' ${name}${t.source ? ` · ${t.source}` : ""}`)),
     `End Sub`,
     ``,
-    ...[...tableOf.entries()].flatMap(([name, t]) => [
-      `' ▶ ${t.tb} - ${name}${t.source ? ` · ${t.source}` : ""}`,
-      `Private Sub ${t.proc}()`,
-      `    ReDim ${t.tb}(0 To ${Math.max(...t.ages)})`,
-      ...t.ages.map((a, k) => `    ${t.tb}(${a}) = ${vbaNum(t.values[k])}`),
-      `End Sub`, ``,
-    ]),
     BAR,
     `' ■ 결과를 [VBA 결과] 시트에`,
     BAR,
@@ -526,14 +522,11 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `        PfSheet.Name = nm`,
     `    End If`,
     `End Function`,
-    `' 「조건」 장의 이름 칸 · 「위험률」 장의 열을 읽는다 - 장이 없으면(.bas 만 다른 파일에 넣으면) 위의 값 그대로`,
+    `' 「조건」 장의 이름 칸을 읽는다 - 장이 없으면 위의 값 그대로`,
     `Private Sub PfReadBook()`,
-    `    Dim sx As String`,
     ...ind([...common.map((x) => `${INPUT_VAR[x.name!]} = PfNum("${x.name}", ${INPUT_VAR[x.name!]})`),
       `v_disc = 1# / (1# + i_rate)`, `rho = PfNum("rho", rho)`,
-      ...[...extra.entries()].map(([sym, nm]) => `${nm} = PfNum("${(first?.inputs ?? []).find((x) => x.sym === sym)?.name ?? nm}", ${nm})`),
-      `If PfNum("sex_col", ${sex === "F" ? 2 : 1}) = 2 Then sx = "여" Else sx = "남"`,
-      ...[...tableOf.values()].map((t) => `PfLoadCol ${t.tb}, "${t.id} " & sx`)]),
+      ...[...extra.entries()].map(([sym, nm]) => `${nm} = PfNum("${(first?.inputs ?? []).find((x) => x.sym === sym)?.name ?? nm}", ${nm})`)]),
     `End Sub`,
     `Private Function PfNum(ByVal nm As String, ByVal d As Double) As Double`,
     `    Dim v As Variant`,
@@ -545,13 +538,13 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `    End If`,
     `    On Error GoTo 0`,
     `End Function`,
-    `' 「위험률」 장 4행의 열쇠("<기호> 남/여")로 열을 찾아 연령 → 값 표로`,
+    `' 「위험률」 장 4행의 열쇠("<기호> 남/여")로 열을 찾아 연령 → 값 표로 - 장이나 열이 없으면 멈추고 알린다`,
     `Private Sub PfLoadCol(ByRef tb() As Double, ByVal key As String)`,
     `    Dim ws As Worksheet, c As Long, r As Long, last As Long`,
     `    On Error Resume Next`,
     `    Set ws = ThisWorkbook.Worksheets("위험률")`,
     `    On Error GoTo 0`,
-    `    If ws Is Nothing Then Exit Sub`,
+    `    If ws Is Nothing Then Err.Raise vbObjectError + 513, "${VBA_MODULE}", "「위험률」 장이 없습니다 - 앱에서 내려받은 .xlsm 으로 실행하세요."`,
     `    last = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row`,
     `    For c = 2 To ws.Cells(4, ws.Columns.Count).End(xlToLeft).Column`,
     `        If ws.Cells(4, c).Value = key Then`,
@@ -562,6 +555,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `            Exit Sub`,
     `        End If`,
     `    Next c`,
+    `    Err.Raise vbObjectError + 514, "${VBA_MODULE}", "「위험률」 장에 " & key & " 열이 없습니다."`,
     `End Sub`,
     `' 엑셀 수식 시트의 이름 칸 값 - 없으면 빈 값`,
     `Private Function PfName(ByVal nm As String) As Variant`,
