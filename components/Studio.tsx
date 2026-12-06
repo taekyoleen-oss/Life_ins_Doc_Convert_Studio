@@ -355,7 +355,12 @@ export default function Studio() {
     return next.length ? { ...l, max: null, hide: PANES.filter((x) => !next.includes(x)) } : l;
   });
   /** 보험료 산출 창 — 조건 오른쪽에 열고 산출방법서는 숨긴다(위 [보기]에서 다시 켠다) */
-  const openCalc = () => setLayout((l) => ({ ...l, max: null, hide: PANES.filter((x) => x === "doc" || (x === "sheet" && l.hide.includes("sheet"))) }));
+  const openCalc = () => {
+    setLayout((l) => ({ ...l, max: null, hide: PANES.filter((x) => x === "doc" || (x === "sheet" && l.hide.includes("sheet"))) }));
+    // 이미 열려 있으면 바뀌는 것이 없어 눌러도 아무 일이 없는 것처럼 보였다 — 창 테두리를 반짝여 알린다
+    setTimeout(() => document.querySelector('section[aria-label="보험료 산출"]')?.animate(
+      [{ boxShadow: "inset 0 0 0 3px #4A90C2" }, { boxShadow: "inset 0 0 0 3px transparent" }], { duration: 900 }), 60);
+  };
   const showPane = (p: PaneId) => setLayout((l) => ({ ...l, hide: l.hide.filter((x) => x !== p), max: l.max && l.max !== p ? null : l.max }));
   const tools = (p: PaneId) => (
     <span className="pane-tools">
@@ -773,7 +778,6 @@ export default function Studio() {
           ))}
         </div>
         <button className="btn-primary" onClick={openCalc} title="조건 오른쪽에 보험료 산출 창을 엽니다 — 그래프 · 계산 시트 · 엑셀 수식 · 파이썬 · VBA · 산출 흐름">＝ 보험료 계산</button>
-        <button className="btn-primary" onClick={() => setFlowOpen(true)} title="보험료가 나오는 차례를 상자로 이어 보입니다 — 단계마다 식 · 파이썬 코드 · 값, 앱 · 파이썬 · 엑셀 비교">산출 흐름</button>
         <button className="btn-primary" onClick={() => fileInput.current?.click()} title="산출방법서(Word·PDF·한글·Markdown·LaTeX) · 조건 YAML · MethodSpec JSON · 위험률 표를 불러옵니다">불러오기</button>
         <input ref={fileInput} aria-label="열 파일" type="file" accept={`${ACCEPT},.csv,.tsv,.xlsx`} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void open(f); e.target.value = ""; }} />
         <details className="menu">
@@ -1075,7 +1079,7 @@ function Help({ onClose, fmt }: { onClose: () => void; fmt: (typeof DOC_FORMATS)
           <li><b>그림으로 읽기</b> 스캔 PDF·PNG·JPG 를 열면 쪽을 골라 본인의 Anthropic API 키로 보냅니다. AI 는 쪽을 글로 옮겨 적기만 하고 값은 앱의 규칙이 읽습니다. 글자 있는 PDF 도 [원문] 탭에서 [그림으로 다시 읽기] 할 수 있습니다.</li>
           <li><b>문서 형식 (Word · 한글)</b> 머리의 [설정 ▾]에서 Word 중심 · 한글 중심을 고릅니다. 고른 형식이 [내보내기] 맨 위 · 견본 · 패키지 저장 · 안내 글에 쓰입니다(어느 쪽이든 두 형식 모두 내보내고 불러올 수 있습니다). 한글에서는 저장 형식을 &quot;한글 표준 문서 (*.hwpx)&quot;로 둡니다.</li>
           <li><b>{fmt.name}로 고치기</b> [{fmt.name}] 탭에서 표준 산출방법서({fmt.ext} — 상품별 견본 포함)를 받아 고친 뒤 올리면 <b>반영 확인 창</b>이 바뀐 곳을 줄마다 보이고 보험료가 어떻게 달라지는지 알려 줍니다 — 고른 것만 조건에 들어갑니다(지운 행·칸도 빠집니다). [불러오기]로 올리면 조건을 새로 만들고, 지금 조건에 고친 내용이 있으면 새로 열지 · 바뀐 곳만 반영할지 먼저 묻습니다.</li>
-          <li><b>산출 흐름</b> 머리의 [산출 흐름]은 보험료가 나오는 차례(산출방법서 → 기초율 · 위험률 → 유지자 → 보험금 → 보장 → 보험료 → 준비금 → 합계)를 이어진 상자로 보입니다. 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 값이 나오고, [▶ 차례로 실행]으로 파이썬을 돌린 뒤 [앱 · 파이썬 · 엑셀 비교]에서 세 값이 같은지 봅니다(엑셀은 내려받아 엑셀에서 한 번 열어 저장한 파일을 올립니다).</li>
+          <li><b>산출 흐름</b> 머리의 [＝ 보험료 계산]으로 연 보험료 산출 창의 [산출 흐름] 탭은 보험료가 나오는 차례(산출방법서 → 기초율 · 위험률 → 유지자 → 보험금 → 보장 → 보험료 → 준비금 → 합계)를 이어진 상자로 보입니다. 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 값이 나오고, [▶ 차례로 실행]으로 파이썬을 돌린 뒤 [앱 · 파이썬 · 엑셀 비교]에서 세 값이 같은지 봅니다(엑셀은 지금 내려받는 .xlsm 의 수식을 앱 안에서 계산한 값이고, 엑셀에서 고쳐 저장한 파일을 올리면 그 값으로 견줍니다).</li>
           <li><b>LaTeX·Markdown 으로 고치기</b> 원문을 고친 뒤 [조건에 반영] 하면 바뀐 값만 조건에 들어갑니다. 조건 파일의 주석과 순서는 그대로 둡니다.</li>
           <li><b>대응 위치</b> 왼쪽 칸·줄을 고르면 오른쪽에서 그 조건이 만든 곳(표의 행·수식·원문 근거·위험률 표의 열)이 노랗게, 오른쪽을 누르면 왼쪽 칸이 표시됩니다.</li>
           <li><b>화면 조절</b> 창 사이 막대를 끌어 크기를 바꾸고(두 번 누르면 처음 비율), 창마다 [⤢ 전체]·[– 숨기기], 위 [보기]에서 다시 켭니다.</li>

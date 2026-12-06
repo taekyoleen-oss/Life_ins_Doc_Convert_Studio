@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type { MethodSpec } from "@/lib/methoddoc/spec";
 import { calcSheets, computeByPayMethod, computeSavings, SAVINGS_SCENARIOS, sheetsByUnit, yearRows, type CalcContract } from "@/lib/methoddoc/calc";
 import { calcBook } from "@/lib/methoddoc/calc-xlsx";
 import { colLetter, type XCell } from "@/lib/methoddoc/xlsx";
-import { calcBundle, calcVba, vbaBytes, vbaGuide } from "@/lib/methoddoc/calc-vba";
+import { calcVba, vbaBytes, vbaGuide } from "@/lib/methoddoc/calc-vba";
 import { download } from "@/lib/export";
-import PremiumSheet, { ContractBar } from "./PremiumSheet";
+import PremiumSheet, { CalcDownloads, ContractBar } from "./PremiumSheet";
 import PythonPanel from "./PythonPanel";
 import CalcFlow from "./CalcFlow";
+import LineChart from "./LineChart";
 
 /**
  * 보험료 산출 창 — 조건 오른쪽. [계산] 을 누른 때의 조건(스냅숏)으로 계산하고, 계약 줄은 바로 반영한다.
@@ -35,7 +36,6 @@ export default function CalcPane({ spec, contract, setContract, onSheetWindow, o
   const stale = snap !== spec;
   const calc = useMemo(() => calcSheets(snap, contract), [snap, contract]);
   const file = (snap.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_");
-  const zip = () => download(`${file}_보험료계산.zip`, calcBundle(snap, contract, file, calc).zip, "application/zip");
 
   return (
     <div className="calc-pane">
@@ -44,7 +44,7 @@ export default function CalcPane({ spec, contract, setContract, onSheetWindow, o
         <button className="btn-primary" onClick={() => setSnap(spec)} title="지금 조건(카드 · YAML)으로 다시 계산합니다">＝ 계산</button>
         {stale && <span className="calc-stale" role="status">● 조건이 바뀌었습니다 — [계산]을 누르면 반영됩니다</span>}
         <span className="flex-1" />
-        <button className="btn" onClick={zip} title="엑셀 수식(.xlsx) · 산출 과정 VBA(.bas) · 파이썬(.py) · VBA 넣는 법 — 지금 계산 그대로">엑셀 + VBA 내려받기 (.zip)</button>
+        <CalcDownloads spec={snap} contract={contract} calc={calc} />
         {tools}
       </div>
       <ContractBar spec={snap} contract={contract} setContract={setContract} calc={calc} />
@@ -59,9 +59,9 @@ export default function CalcPane({ spec, contract, setContract, onSheetWindow, o
             <PremiumSheet spec={snap} contract={contract} setContract={setContract} inline />
           </>
         )}
-        {tab === "xlsx" && <XlsxView spec={snap} calc={calc} onZip={zip} />}
+        {tab === "xlsx" && <XlsxView spec={snap} calc={calc} dl={<CalcDownloads spec={snap} contract={contract} calc={calc} />} />}
         {tab === "py" && <PythonPanel spec={snap} contract={contract} inline />}
-        {tab === "vba" && <VbaView spec={snap} contract={contract} calc={calc} file={file} onZip={zip} />}
+        {tab === "vba" && <VbaView spec={snap} contract={contract} calc={calc} file={file} dl={<CalcDownloads spec={snap} contract={contract} calc={calc} primary />} />}
         {tab === "flow" && (
           <>
             <div className="calc-tools"><button className="btn" onClick={onFlowWindow} title="산출 흐름을 화면 가득한 창으로 봅니다">⤢ 창으로 크게</button></div>
@@ -118,58 +118,16 @@ function Summary({ spec, contract, calc }: { spec: MethodSpec; contract: CalcCon
   );
 }
 
-/** 연도별 선 그래프 — 한 축(원), 선 셋은 색 + 끝 이름(납입누계는 점선), 마우스를 올리면 그 해의 세 값 */
-const COLORS = ["#00b894", "#f47230", "#4A90C2"];   // 납입누계 · 준비금(적립액) · 환급금 — 색각 검사 통과
+/** 연도별 선 그래프 — 납입누계(점선) · 준비금(적립액) · 환급금, 마우스를 올리면 그 해의 세 값 */
 function YearChart({ rows, names }: { rows: { t: number; age: number; paid: number; reserve: number; surrender: number }[]; names: string[] }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const box = useRef<SVGSVGElement>(null);
-  const W = 760, H = 260, L = 64, R = 96, T = 14, B = 28;
-  const series = [rows.map((r) => r.paid), rows.map((r) => r.reserve), rows.map((r) => r.surrender)];
-  const max = Math.max(1, ...series.flat());
-  const step = 10 ** Math.floor(Math.log10(max)), top = Math.ceil(max / step) * step;
-  const x = (i: number) => L + (i / (rows.length - 1)) * (W - L - R), y = (v: number) => T + (1 - Math.max(0, v) / top) * (H - T - B);
-  const ticks = Array.from({ length: 5 }, (_, k) => (top * k) / 4);
-  const fmt = (v: number) => (v >= 1e8 ? `${+(v / 1e8).toFixed(2)}억` : v >= 1e4 ? `${Math.round(v / 1e4).toLocaleString("ko-KR")}만` : `${Math.round(v)}`);
-  const move = (e: React.PointerEvent) => {
-    const r = box.current!.getBoundingClientRect();
-    const px = ((e.clientX - r.left) / r.width) * W;
-    setHover(Math.max(0, Math.min(rows.length - 1, Math.round(((px - L) / (W - L - R)) * (rows.length - 1)))));
-  };
-  const h = hover === null ? null : rows[hover];
-  return (
-    <figure className="calc-chart">
-      <figcaption>연도별 {names.join(" · ")} (원)
-        <span className="calc-legend">{names.map((n, k) => <span key={n}><svg width="18" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke={COLORS[k]} strokeWidth="2" strokeDasharray={k === 0 ? "4 3" : undefined} /></svg>{n}</span>)}</span>
-      </figcaption>
-      <div className="calc-chart-box">
-        <svg ref={box} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`연도별 ${names.join(" · ")} 그래프`} onPointerMove={move} onPointerLeave={() => setHover(null)}>
-          {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#e5e7eb" /><text x={L - 6} y={y(v) + 4} textAnchor="end" className="calc-axis">{fmt(v)}</text></g>)}
-          {rows.map((r, i) => (i % Math.ceil(rows.length / 10) === 0 || i === rows.length - 1) && <text key={r.t} x={x(i)} y={H - 8} textAnchor="middle" className="calc-axis">{r.t}</text>)}
-          {series.map((s, k) => (
-            <g key={k}>
-              <polyline fill="none" stroke={COLORS[k]} strokeWidth="2" strokeLinejoin="round" strokeDasharray={k === 0 ? "6 4" : undefined} points={s.map((v, i) => `${x(i)},${y(v)}`).join(" ")} />
-              {!series.slice(0, k).some((o) => Math.abs(y(o[o.length - 1]) - y(s[s.length - 1])) < 12) &&   /* 끝이 겹치면 앞의 이름만 — 범례가 있다 */
-                <text x={W - R + 6} y={y(s[s.length - 1]) + 4} className="calc-axis calc-end">{names[k]}</text>}
-            </g>
-          ))}
-          {hover !== null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#94a3b8" />}
-          {hover !== null && series.map((s, k) => <circle key={k} cx={x(hover)} cy={y(s[hover])} r="4" fill={COLORS[k]} stroke="#fff" strokeWidth="2" />)}
-        </svg>
-        {h && (
-          <div className="calc-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}>
-            <small>경과 {h.t}년 · {h.age}세</small>
-            {[h.paid, h.reserve, h.surrender].map((v, k) => <div key={k}><svg width="12" height="6"><line x1="0" y1="3" x2="12" y2="3" stroke={COLORS[k]} strokeWidth="2" /></svg><b>{won(v)}</b> {names[k]}</div>)}
-          </div>
-        )}
-      </div>
-    </figure>
-  );
+  const series = [rows.map((r) => r.paid), rows.map((r) => r.reserve), rows.map((r) => r.surrender)].map((values, k) => ({ name: names[k], values, dash: k === 0 }));
+  return <LineChart title={`연도별 ${names.join(" · ")} (원)`} label={`연도별 ${names.join(" · ")} 그래프`} xs={rows.map((r) => String(r.t))} tip={(i) => `경과 ${rows[i].t}년 · ${rows[i].age}세`} series={series} value={won} />;
 }
 
-const cellText = (c: XCell) => (c === null || c === undefined ? "" : typeof c === "object" ? ("f" in c ? `=${c.f}` : String(c.v)) : String(c));
+const cellText = (c: XCell) => (c === null || c === undefined ? "" : typeof c === "object" ? ("f" in c ? `=${c.f}` : "s" in c ? c.s : String(c.v)) : String(c));
 
 /** 엑셀 수식 미리보기 — 내려받는 .xlsx 와 같은 장 · 같은 칸(위험률과 계약 · 기초율만 값, 나머지는 수식) */
-function XlsxView({ spec, calc, onZip }: { spec: MethodSpec; calc: Calc; onZip: () => void }) {
+function XlsxView({ spec, calc, dl }: { spec: MethodSpec; calc: Calc; dl: ReactNode }) {
   const book = useMemo(() => calcBook(spec, calc), [spec, calc]);
   const [at, setAt] = useState(0);
   const sh = book.sheets[Math.min(at, book.sheets.length - 1)];
@@ -177,8 +135,8 @@ function XlsxView({ spec, calc, onZip }: { spec: MethodSpec; calc: Calc; onZip: 
   return (
     <div className="calc-xlsx">
       <div className="calc-tools">
-        <span className="fld-hint">내려받는 엑셀과 같은 칸입니다 — 계약 · 기초율 · 위험률만 값이고, 현가율부터는 모두 수식(<code>=</code>)입니다. 이름 {book.names.length}개.</span>
-        <button className="btn" onClick={onZip}>엑셀 + VBA 내려받기 (.zip)</button>
+        <span className="fld-hint">내려받는 엑셀과 같은 칸입니다 — 「조건」 · 「위험률」 장은 값이고, 계약 단위 장(주계약 · 특약)은 현가율부터 모두 수식(<code>=</code>)입니다. 이름 {book.names.length}개.</span>
+        {dl}
       </div>
       <div className="calc-tabs calc-units" role="tablist" aria-label="엑셀 장">
         {book.sheets.map((s, i) => <button key={s.name} role="tab" aria-selected={s === sh} className={s === sh ? "on" : ""} onClick={() => setAt(i)}>{s.name}</button>)}
@@ -197,18 +155,18 @@ function XlsxView({ spec, calc, onZip }: { spec: MethodSpec; calc: Calc; onZip: 
   );
 }
 
-/** VBA — 같은 계산을 단계마다 옮긴 모듈(.bas). 엑셀 묶음(.zip)에 함께 들어간다 */
-function VbaView({ spec, contract, calc, file, onZip }: { spec: MethodSpec; contract: CalcContract; calc: Calc; file: string; onZip: () => void }) {
+/** VBA — 같은 계산을 단계마다 옮긴 모듈. 내려받는 .xlsm 에 들어 있고 .bas 로도 받는다 */
+function VbaView({ spec, contract, calc, file, dl }: { spec: MethodSpec; contract: CalcContract; calc: Calc; file: string; dl: ReactNode }) {
   const vba = useMemo(() => calcVba(spec, contract, calc), [spec, contract, calc]);
   return (
     <div className="calc-vba">
       <div className="calc-tools">
         <span className="fld-hint">엑셀 수식 시트와 같은 계산을 단계(S01 유지자 → B01 보험금 → … → M07 보험료)마다 옮긴 VBA 모듈입니다. 엑셀에서 [파일 가져오기]로 넣고 <code>LifeCalc_Run</code> 을 실행하면 [VBA 결과] 시트에 보험료와 엑셀 수식과의 비교가 나옵니다.</span>
         <button className="btn" onClick={() => download(`${file}_산출.bas`, vbaBytes(vba.text), "text/plain;charset=euc-kr")}>.bas 내려받기</button>
-        <button className="btn-primary" onClick={onZip}>엑셀 + VBA 내려받기 (.zip)</button>
+        {dl}
       </div>
       {vba.warnings.map((w, i) => <p key={i} className="fld-err">⚠ {w}</p>)}
-      <details className="calc-guide"><summary>VBA 넣고 실행하는 법</summary><pre>{vbaGuide(file).replace(/\r\n/g, "\n")}</pre></details>
+      <details className="calc-guide"><summary>.xlsm 열고 VBA 실행하는 법</summary><pre>{vbaGuide(file).replace(/\r\n/g, "\n")}</pre></details>
       <pre className="calc-code thin-scroll">{vba.text.replace(/\r\n/g, "\n")}</pre>
     </div>
   );

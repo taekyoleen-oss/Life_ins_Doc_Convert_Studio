@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { calcBundle, calcVba, vbaBytes, vbaNum } from "@/lib/methoddoc/calc-vba";
+import { calcVba, calcXlsm, vbaBytes, vbaNum } from "@/lib/methoddoc/calc-vba";
 import { calcSheets, computeSavings, SAVINGS_SCENARIOS, yearRows } from "@/lib/methoddoc/calc";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { SAMPLES } from "@/lib/samples";
@@ -21,7 +21,8 @@ const CSCRIPT = "C:/Windows/System32/cscript.exe";
 /** VBA → VBScript: 엑셀 전용(시트에 쓰기 · MsgBox)을 빼고 형 · 범위 · # 를 뗀다 */
 function toVbs(vba: string): string {
   let s = vba.replace(/\r\n/g, "\n").replace(/^Attribute .*\n/m, "");
-  for (const p of ["LifeCalc_Run", "LifeCalc_Write", "PfSheet", "PfName", "PfSame"]) s = s.replace(new RegExp(`(Public|Private) (Sub|Function) ${p}\\b[\\s\\S]*?\\nEnd (Sub|Function)\\n`), "");
+  for (const p of ["LifeCalc_Run", "LifeCalc_Write", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol"]) s = s.replace(new RegExp(`(Public|Private) (Sub|Function) ${p}\\b[\\s\\S]*?\\nEnd (Sub|Function)\\n`), "");
+  s += "Sub PfReadBook()\nEnd Sub\n";   // 엑셀 장을 읽는 부분 — VBScript 에는 장이 없다
   return s.replace(/ As (Double|Long|Variant|String|Boolean|Integer|Worksheet)\b/g, "")
     .replace(/(\(|, )[01] To /g, "$1")
     .replace(/^(\s*)Next \w+$/gm, "$1Next")
@@ -62,10 +63,12 @@ describe("보험료 계산 → VBA", () => {
     expect(rows.every((r, k) => k === 0 || r.paid >= rows[k - 1].paid)).toBe(true);   // 암 진단(100세)이 먼저 끝나도 납입누계는 줄지 않는다
   });
 
-  it("내려받기 묶음 — 엑셀 · .bas · .py · 넣는 법", () => {
-    const { zip } = calcBundle(spec, contract, "종신");
-    const names = [...new TextDecoder().decode(zip).matchAll(/종신_[^\0]*?\.(xlsx|bas|py)|VBA_가져오기\.txt/g)].map((m) => m[0]);
-    for (const n of ["종신_보험료계산.xlsx", "종신_산출.bas", "종신_일괄산출.py", "VBA_가져오기.txt"]) expect(names).toContain(n);
+  it("내려받기 .xlsm — VBA 프로젝트가 든 매크로 통합 문서", () => {
+    const { bytes, warnings } = calcXlsm(spec, contract);
+    expect(warnings).toEqual([]);
+    const txt = new TextDecoder("latin1").decode(bytes);
+    expect(txt).toContain("xl/vbaProject.bin");
+    expect(txt).toContain("macroEnabled");
   });
 
   it.skipIf(!existsSync(CSCRIPT)).each(SAMPLES.map((s) => [s.id, s.yaml] as const))("샘플 %s: VBA(VBScript 로)를 돌린 값이 앱과 같다", (_id, yaml) => {

@@ -1,7 +1,8 @@
 import { calcSheets, roundDigits, sheetsByUnit, type CalcContract, type CalcSheet, type CalcSheets, type Node } from "./calc";
-import { STEPS, calcPython, pyName, pythonScript, sheetParts } from "./calc-py";
-import { calcWorkbook } from "./calc-xlsx";
-import { zipStore } from "./docx";
+import { STEPS, pyName, sheetParts } from "./calc-py";
+import { calcBook } from "./calc-xlsx";
+import { writeXlsx } from "./xlsx";
+import { cpSafe, vbaBytes, vbaProject } from "./vba-project";
 import { rateTable, type MethodSpec } from "./spec";
 
 /**
@@ -38,7 +39,7 @@ const ENGINE_VARS = ["x_age", "sum_assured", "k_freq", "i_rate", "v_disc", "i_st
   "alpha_S", "alpha_P", "beta_S", "beta_G", "beta_prime", "gamma", "alpha", "beta", "alpha_prime", "j_pub", "S_won", "base_premium"];
 const RS1 = ["rsN", "rsM", "rsAmt", "rsNstar", "rsPVB", "rsP", "rsG1", "rsPer100k", "rsPrem", "rsPrisk", "rsMat", "rsMatRatio"];
 const RS2 = ["rsV", "rsW", "rsRatio", "rsAV", "rsPaid"];
-const HELPERS = ["PfDiv", "PfEq", "PfLe", "PfGe", "PfLt", "PfGt", "PfMin2", "PfMax2", "PfIf", "PfRoundHU", "PfIdx", "PfAt", "PfSheet", "PfName", "PfSame"];
+const HELPERS = ["PfDiv", "PfEq", "PfLe", "PfGe", "PfLt", "PfGt", "PfMin2", "PfMax2", "PfIf", "PfRoundHU", "PfIdx", "PfAt", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol"];
 
 // ── 이름 ─────────────────────────────────────────────────────────────────────
 /** 파이썬 이름에 남은 한글 → 영문 (VBA 이름은 영문이라야 어느 PC 에서나 읽힌다) */
@@ -163,44 +164,6 @@ function refsOf(node: Node | undefined, out: string[] = []): string[] {
   return out;
 }
 
-// ── 글자표 (CP949) ──────────────────────────────────────────────────────────
-let CP949: Map<string, number> | undefined;
-/** 한국어 Windows 의 코드 페이지 — 글자 → 2바이트(앞 × 256 + 뒤). 처음 한 번 TextDecoder 로 만든다 */
-function cp949(): Map<string, number> {
-  if (CP949) return CP949;
-  const pairs: number[] = [];
-  const buf: number[] = [];
-  for (let a = 0x81; a <= 0xfe; a++) for (let b = 0x41; b <= 0xfe; b++) { pairs.push(a * 256 + b); buf.push(a, b, 0x0a); }
-  const out = new TextDecoder("euc-kr").decode(new Uint8Array(buf)).split("\n");
-  CP949 = new Map();
-  pairs.forEach((p, i) => { const ch = out[i]; if (ch && ch.length === 1 && ch !== "�" && !CP949!.has(ch)) CP949!.set(ch, p); });
-  return CP949;
-}
-const SWAP: Record<string, string> = { "—": "-", "–": "-", "−": "-", "‐": "-", "‑": "-", "═": "=", "’": "'", "‘": "'", "“": '"', "”": '"' };
-/** CP949 에 없는 글자를 바꿔 쓴다 — 대시는 -, 아래첨자는 NFKC(₁ → 1), 그래도 없으면 ? */
-function cpSafe(s: string): string {
-  const map = cp949();
-  let out = "";
-  for (const ch of s) {
-    if (ch.charCodeAt(0) < 0x80 || map.has(ch)) { out += ch; continue; }
-    if (SWAP[ch]) { out += SWAP[ch]; continue; }
-    const k = ch.normalize("NFKC");
-    out += [...k].every((x) => x.charCodeAt(0) < 0x80 || map.has(x)) ? k : "?";
-  }
-  return out;
-}
-/** .bas 바이트 — CP949. 엑셀(VBE)의 [파일 가져오기]가 이 코드 페이지로 읽는다 */
-export function vbaBytes(text: string): Uint8Array {
-  const map = cp949();
-  const out: number[] = [];
-  for (const ch of text) {
-    const c = ch.charCodeAt(0);
-    if (c < 0x80) out.push(c);
-    else { const p = map.get(ch); if (p === undefined) out.push(0x3f); else out.push(p >> 8, p & 0xff); }
-  }
-  return new Uint8Array(out);
-}
-
 // ── 모듈 만들기 ─────────────────────────────────────────────────────────────
 const BAR = `' ${"=".repeat(64)}`;
 const cm = (s: string) => s.split("\n").map((l) => `' ${l}`.slice(0, 900));
@@ -240,14 +203,14 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
   for (const it of first?.inputs ?? []) if (it.sym && !ENGINE[it.sym]) { const nm = names.get(`e:${it.sym}`, ascii(it.sym)); extra.set(it.sym, nm); scalars.add(nm); }
 
   // 위험률 표 — 쓰는 것만(이름으로 찾는다, 파이썬과 같다). 적용해지율 w 처럼 표가 없는 것은 값으로
-  const tableOf = new Map<string, { tb: string; proc: string; ages: number[]; values: number[]; source: string }>();
+  const tableOf = new Map<string, { id: string; tb: string; proc: string; ages: number[]; values: number[]; source: string }>();
   for (const s of sheets) for (const col of s.cols) {
     if (col.kind !== "rate" || col.sym === "w" || tableOf.has(col.label)) continue;
     const r = spec.rates.find((x) => x.name === col.label);
     const t = r && rateTable(r, sex);
     if (!r || !t?.ages.length) continue;
     const id = ascii(r.id);
-    tableOf.set(col.label, { tb: names.get(`tb:${r.id}`, `tb_${id}`), proc: names.get(`lr:${r.id}`, `LoadRate_${id}`), ages: t.ages, values: t.values, source: r.source ?? "" });
+    tableOf.set(col.label, { id: r.id, tb: names.get(`tb:${r.id}`, `tb_${id}`), proc: names.get(`lr:${r.id}`, `LoadRate_${id}`), ages: t.ages, values: t.values, source: r.source ?? "" });
   }
 
   const subs: string[] = [];
@@ -382,9 +345,11 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
   const product = spec.meta.productName || "상품";
   const units = sheetsByUnit({ ...calc, sheets }).filter((u) => u.sheets.length);
   const idxOf = (s: CalcSheet) => sheets.indexOf(s) + 1;
+  // 계약 줄 — 「조건」 장에서 바꾼 성별 · 나이 · 금액이 보이게 VBA 식으로
+  const who = `"계약: " & IIf(PfNum("sex_col", ${sex === "F" ? 2 : 1}) = 2, "여", "남") & " " & x_age & "세"`;
   const contractLine = sav
-    ? `계약: ${sex === "F" ? "여" : "남"} ${contract.age}세 · 월 기본보험료 ${(contract.basePremium ?? 0).toLocaleString("en-US")}원 · 전기납 월납`
-    : `계약: ${sex === "F" ? "여" : "남"} ${contract.age}세 · 가입금액 ${(contract.sumAssured ?? 1e8).toLocaleString("en-US")}원 · 납입주기 k=${contract.freq} · 납입기간 ${contract.payYears}년`;
+    ? `${who} & " · 월 기본보험료 " & Format(base_premium, "#,##0") & "원 · 전기납 월납"`
+    : `${who} & " · 가입금액 " & Format(sum_assured, "#,##0") & "원 · 납입주기 k=" & k_freq & " · 납입기간 ${contract.payYears}년"`;
 
   const write = sav ? [
     `ws.Cells(r, 1).Resize(1, 8).Value = Array("예시", "보험기간 n", "N*", "PVB", "P", "위험보험료 (1원당)", "만기환급금(원)", "만기환급률")`,
@@ -469,6 +434,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     ...ind([...extra.entries()].map(([sym, nm]) => `${nm} = ${vbaNum(((first?.inputs ?? []).find((x) => x.sym === sym)?.value as number) ?? 0)}   ' ${sym}`)),
     `    ' === ${CARD.rates} ${STEPS.rates.name} ===`,
     `    LoadRates`,
+    `    PfReadBook   ' 이 파일의 「조건」 · 「위험률」 장이 있으면 그 값으로 (엑셀 수식과 같은 값)`,
     `    ' === 보장마다 (조건 → 유지자 → 보험금 → 보장 → 납입 → 보험료 → 준비금·환급금) ===`,
     ...ind(calls),
     `End Sub`,
@@ -495,7 +461,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `    Set ws = PfSheet("VBA 결과")`,
     `    ws.Cells.Clear`,
     `    ws.Cells(1, 1).Value = ${str(`${product} - VBA 산출 결과`)}`,
-    `    ws.Cells(2, 1).Value = ${str(contractLine)}`,
+    `    ws.Cells(2, 1).Value = ${contractLine}`,
     `    r = 4`,
     `    ' === 보장마다 ===`,
     ...ind(write),
@@ -560,6 +526,43 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `        PfSheet.Name = nm`,
     `    End If`,
     `End Function`,
+    `' 「조건」 장의 이름 칸 · 「위험률」 장의 열을 읽는다 - 장이 없으면(.bas 만 다른 파일에 넣으면) 위의 값 그대로`,
+    `Private Sub PfReadBook()`,
+    `    Dim sx As String`,
+    ...ind([...common.map((x) => `${INPUT_VAR[x.name!]} = PfNum("${x.name}", ${INPUT_VAR[x.name!]})`),
+      `v_disc = 1# / (1# + i_rate)`, `rho = PfNum("rho", rho)`,
+      ...[...extra.entries()].map(([sym, nm]) => `${nm} = PfNum("${(first?.inputs ?? []).find((x) => x.sym === sym)?.name ?? nm}", ${nm})`),
+      `If PfNum("sex_col", ${sex === "F" ? 2 : 1}) = 2 Then sx = "여" Else sx = "남"`,
+      ...[...tableOf.values()].map((t) => `PfLoadCol ${t.tb}, "${t.id} " & sx`)]),
+    `End Sub`,
+    `Private Function PfNum(ByVal nm As String, ByVal d As Double) As Double`,
+    `    Dim v As Variant`,
+    `    PfNum = d`,
+    `    On Error Resume Next`,
+    `    v = ThisWorkbook.Names(nm).RefersToRange.Value`,
+    `    If Err.Number = 0 And Not IsEmpty(v) Then`,
+    `        If IsNumeric(v) Then PfNum = CDbl(v)`,
+    `    End If`,
+    `    On Error GoTo 0`,
+    `End Function`,
+    `' 「위험률」 장 4행의 열쇠("<기호> 남/여")로 열을 찾아 연령 → 값 표로`,
+    `Private Sub PfLoadCol(ByRef tb() As Double, ByVal key As String)`,
+    `    Dim ws As Worksheet, c As Long, r As Long, last As Long`,
+    `    On Error Resume Next`,
+    `    Set ws = ThisWorkbook.Worksheets("위험률")`,
+    `    On Error GoTo 0`,
+    `    If ws Is Nothing Then Exit Sub`,
+    `    last = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row`,
+    `    For c = 2 To ws.Cells(4, ws.Columns.Count).End(xlToLeft).Column`,
+    `        If ws.Cells(4, c).Value = key Then`,
+    `            ReDim tb(0 To ws.Cells(last, 1).Value)`,
+    `            For r = 5 To last`,
+    `                tb(ws.Cells(r, 1).Value) = ws.Cells(r, c).Value2`,
+    `            Next r`,
+    `            Exit Sub`,
+    `        End If`,
+    `    Next c`,
+    `End Sub`,
     `' 엑셀 수식 시트의 이름 칸 값 - 없으면 빈 값`,
     `Private Function PfName(ByVal nm As String) As Variant`,
     `    On Error Resume Next`,
@@ -580,44 +583,34 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
   return { text: cpSafe(lines.join("\n")).split("\n").join("\r\n"), warnings };
 }
 
-/** VBA 모듈을 엑셀에 넣는 법 — 내려받기 묶음에 함께 싣는다 */
+/** 내려받은 .xlsm 을 여는 법 — VBA 탭에 보인다 */
 export function vbaGuide(base: string): string {
   return [
-    `${base} - 보험료 산출 묶음`,
+    `${base}_보험료계산.xlsm — 엑셀 수식 시트와 같은 계산의 VBA 모듈(${VBA_MODULE})이 한 파일에 들어 있다`,
     ``,
-    `  ${base}_보험료계산.xlsx : 엑셀 수식 시트 (계약 단위마다 한 장 - 위험률만 값, 나머지는 모두 수식)`,
-    `  ${base}_산출.bas        : 같은 계산을 단계마다 옮긴 VBA 모듈 (${VBA_MODULE})`,
-    `  ${base}_일괄산출.py      : 같은 계산의 파이썬 코드`,
+    `■ 처음 열 때`,
+    `  1. 인터넷에서 받은 파일이라 엑셀이 매크로를 막는다 — 파일을 오른쪽 단추 → [속성] → 아래 [차단 해제] 체크 → [확인] 뒤 다시 연다.`,
+    `  2. 위의 노란 띠에 [콘텐츠 사용] 이 보이면 누른다.`,
     ``,
-    `■ VBA 모듈 넣고 실행하기`,
-    `  1. ${base}_보험료계산.xlsx 를 엑셀에서 연다.`,
-    `  2. Alt + F11 (Visual Basic 편집기) → [파일] → [파일 가져오기] → ${base}_산출.bas 를 고른다.`,
-    `     - 가져오기가 안 되면: .bas 를 메모장으로 열어 첫 줄(Attribute VB_Name …)을 뺀 나머지를 복사하고,`,
-    `       VBE 의 [삽입] → [모듈] 에 붙여 넣는다.`,
-    `     - 손으로 가져오기·붙여 넣기에는 따로 허용할 설정이 없다. (프로그램이 VBA 를 자동으로 넣으려면`,
-    `       엑셀 [보안 센터] → [매크로 설정] 의 "VBA 프로젝트 개체 모델에 대한 신뢰할 수 있는 액세스" 가 필요하다.)`,
-    `  3. LifeCalc_Run 안에 커서를 두고 F5 (또는 [개발 도구] → [매크로] → LifeCalc_Run).`,
-    `  4. [VBA 결과] 시트에서 보장마다의 10만원당 · 보험료와 계약 단위 합계를 본다.`,
-    `     "비교" 열이 "같음" 이면 VBA 와 엑셀 수식 시트의 보험료가 같다.`,
-    `  5. 매크로를 남기려면 "Excel 매크로 사용 통합 문서(*.xlsm)" 로 저장한다.`,
+    `■ 시트`,
+    `  조건    : 가입나이 · 성별 · 가입금액 · 이율 · 사업비 · 보장 — 옆 열이 엑셀 이름(x_age · i_rate …). 값을 바꾸면 모든 수식이 다시 계산된다`,
+    `  위험률  : 산출방법서에 쓴 위험률 (연령 × 남·여). 수식과 VBA 가 함께 읽는다`,
+    `  주계약 · 특약 : 기수식 — 왼쪽부터 보험료까지, 사이를 두고 준비금 · 환급금. 2행 머리에 메모로 식`,
     ``,
-    `■ 알아 둘 것`,
-    `  - 매크로가 꺼져 있으면 엑셀 위의 노란 띠에서 [콘텐츠 사용] 을 누른다.`,
-    `  - .bas 는 한국어 Windows 의 글자표(CP949)로 저장했다. 다른 언어 Windows 에서는 주석의 한글이 깨져 보일 수 있다(계산에는 영향 없음).`,
-    `  - 파이썬: python ${base}_일괄산출.py 로 돌리면 마지막 줄에 같은 값(COMPARE)을 찍는다.`,
+    `■ VBA 로 다시 계산하기`,
+    `  [개발 도구] → [매크로] → LifeCalc_Run → [실행] (또는 Alt + F8).`,
+    `  [VBA 결과] 시트에 보장마다 10만원당 · 보험료가 나오고, "비교" 열이 "같음" 이면 엑셀 수식과 같다.`,
+    `  VBA 도 「조건」 · 「위험률」 시트의 값을 읽는다 — 시트 값을 바꾸고 다시 실행하면 된다.`,
     ``,
   ].join("\r\n");
 }
 
-/** 보험료 산출 엑셀을 내려받을 때 함께 받는 묶음(.zip) — 엑셀 수식 · VBA · 파이썬 · 넣는 법 */
-export function calcBundle(spec: MethodSpec, contract: CalcContract, base: string, calc: CalcSheets = calcSheets(spec, contract)): { zip: Uint8Array; warnings: string[] } {
+export { vbaBytes };
+
+/** 엑셀 수식 시트 + VBA 모듈을 한 파일(.xlsm)로 — 매크로를 켜면 [개발 도구] → [매크로] → LifeCalc_Run */
+export function calcXlsm(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): { bytes: Uint8Array; warnings: string[] } {
   const vba = calcVba(spec, contract, calc);
-  const enc = new TextEncoder();
-  const zip = zipStore([
-    [`${base}_보험료계산.xlsx`, calcWorkbook(spec, contract, calc)],
-    [`${base}_산출.bas`, vbaBytes(vba.text)],
-    [`${base}_일괄산출.py`, enc.encode(pythonScript(calcPython(spec, contract, calc)))],
-    ["VBA_가져오기.txt", new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode(vbaGuide(base))])],
-  ]);
-  return { zip, warnings: vba.warnings };
+  const { sheets, names } = calcBook(spec, calc);
+  const bin = vbaProject([{ name: VBA_MODULE, code: vba.text }], sheets.length);
+  return { bytes: writeXlsx(sheets, names, { vba: bin }), warnings: vba.warnings };
 }

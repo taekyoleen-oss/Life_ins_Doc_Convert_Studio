@@ -1,5 +1,6 @@
 import { calcSheets, roundDigits, sheetsByUnit, type CalcContract, type CalcSheet, type CalcSheets, type Node } from "./calc";
 import { rateTable, type MethodSpec } from "./spec";
+import { zipStore } from "./docx";
 
 /**
  * 보험료 계산 → 파이썬 코드(셀 단위). 산출 과정을 **단계마다 주석과 함께** 적어 그대로 실행할 수 있다.
@@ -141,7 +142,7 @@ function scalarLines(sc: CalcSheet["scalars"][number], c: Ctx): string[] {
 }
 
 /** 식이 가리키는 이름들 */
-function refsOf(node: Node, out = new Set<string>()): Set<string> {
+export function refsOf(node: Node, out = new Set<string>()): Set<string> {
   if (node.t === "ref") { out.add(node.name); if (node.idx) refsOf(node.idx, out); }
   else if (node.t === "bin") { refsOf(node.a, out); refsOf(node.b, out); }
   else if (node.t === "neg") refsOf(node.a, out);
@@ -426,3 +427,91 @@ function savingsPython(spec: MethodSpec, contract: CalcContract, sheets: CalcShe
 
 /** 셀들을 한 파일로 — 내려받기·바깥 파이썬으로 돌리기 */
 export const pythonScript = (cells: PyCell[]) => cells.map((c) => `# %% ${c.title}\n${c.code}`).join("\n\n\n") + "\n";
+
+/** CSV 한 칸 — 쉼표·따옴표·줄바꿈이 들면 따옴표로 */
+const csvCell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+const csvText = (rows: string[][]) => "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+
+/** 파이썬 내려받기 묶음의 입력 파일을 읽는 코드 — 계약·기초율 셀 끝(results 앞)에 들어간다 */
+const LOAD_INPUTS = [
+  ``,
+  `# ── 입력 파일 — 이 스크립트와 같은 폴더의 「조건.csv」(이름 · 값 · 설명)가 있으면 위의 값을 그 값으로 바꾼다 ──`,
+  `#    엑셀로 조건.csv 를 열어 값만 고치고 "CSV UTF-8" 로 저장한 뒤 다시 돌리면 된다.`,
+  `import csv, os`,
+  `HERE = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()`,
+  `def read_csv(name):  # 같은 폴더의 CSV → 줄마다 {머리: 값}`,
+  `    with open(os.path.join(HERE, name), encoding="utf-8-sig", newline="") as f:`,
+  `        return list(csv.DictReader(f))`,
+  `if os.path.exists(os.path.join(HERE, "조건.csv")):`,
+  `    for row in read_csv("조건.csv"):`,
+  `        val = row["값"].strip()`,
+  `        try:`,
+  `            val = float(val) if any(ch in val for ch in ".eE") else int(val)`,
+  `        except ValueError:`,
+  `            pass  # 글(성별 "남"/"여")은 그대로`,
+  `        globals()[row["이름"].strip()] = val`,
+  `v = 1 / (1 + i)   # 이율이 바뀌었을 수 있다 — 현가율을 다시`,
+];
+
+/**
+ * 파이썬 내려받기(.zip) — 일괄 산출 스크립트 + 같은 폴더에서 읽는 입력 파일(조건.csv · 위험률.csv) + 안내.
+ * 스크립트는 calcPython 과 같고, 계약·기초율의 값과 위험률 표만 파일에서 읽는다 — 파일을 고치면 결과가 바뀐다.
+ */
+export function pythonBundle(spec: MethodSpec, contract: CalcContract, base: string, calc: CalcSheets = calcSheets(spec, contract)): Uint8Array {
+  const cells = calcPython(spec, contract, calc);
+  const inputs: string[][] = [["이름", "값", "설명"]];
+  let names: string[] = [];
+  const out = cells.map((c) => {
+    if (c.module === "basis") {
+      const lines = c.code.split("\n");
+      for (const ln of lines) {
+        const m = /^([^\s#=]+) = (-?[\d.]+(?:e[+-]?\d+)?|"[^"]*")\s*(?:#\s*(.*))?$/.exec(ln);
+        if (m) inputs.push([m[1], m[2].startsWith('"') ? JSON.parse(m[2]) : m[2], m[3] ?? ""]);
+      }
+      const at = lines.findIndex((l) => l.startsWith("results = "));
+      lines.splice(at, 0, ...LOAD_INPUTS, ...(lines.some((l) => l.startsWith("m = n")) ? ["m = n"] : []), "");
+      return { ...c, code: lines.join("\n") };
+    }
+    if (c.module === "rates") {
+      names = [...c.code.matchAll(/^ {4}("(?:[^"\\]|\\.)*"): \{/gm)].map((m) => JSON.parse(m[1]) as string);
+      return { ...c, code: c.code.replace(/^# 연령 → 연 발생률[^\n]*\nrates = \{\n[\s\S]*?\n\}$/m, [
+        `# 연령 → 연 발생률. 같은 폴더의 「위험률.csv」(연령 · 위험률 이름 (남) · (여))에서 성별(sex)에 맞는 열을 읽는다. 표에 없는 연령은 0`,
+        `RATE_NAMES = ${JSON.stringify(names)}`,
+        `rates = {name: {} for name in RATE_NAMES}`,
+        `for row in read_csv("위험률.csv"):`,
+        `    for name in RATE_NAMES:`,
+        `        val = (row.get(f"{name} ({sex})") or "").strip()`,
+        `        if val: rates[name][int(row["연령"])] = float(val)`,
+      ].join("\n")) };
+    }
+    return c;
+  });
+  const tabs = names.map((nm) => spec.rates.find((r) => r.name === nm)).map((r) => [r && rateTable(r, "M"), r && rateTable(r, "F")]);
+  const ages = [...new Set(tabs.flatMap((ts) => ts.flatMap((t) => t?.ages ?? [])))].sort((a, b) => a - b);
+  const at = (t: { ages: number[]; values: number[] } | undefined, a: number) => { const k = t?.ages.indexOf(a) ?? -1; return k < 0 ? "" : String(t!.values[k]); };
+  const rates = [["연령", ...names.flatMap((nm) => [`${nm} (남)`, `${nm} (여)`])], ...ages.map((a) => [String(a), ...tabs.flatMap(([m, f]) => [at(m, a), at(f, a)])])];
+  const enc = new TextEncoder();
+  const guide = [
+    `${base} — 파이썬 일괄 산출`,
+    ``,
+    `■ 들어 있는 것 (모두 같은 폴더에 둔다)`,
+    `  ${base}_일괄산출.py  산출방법서의 식을 옮긴 스크립트 — 단계마다 주석`,
+    `  조건.csv           계약·기초율 (가입나이 x · 성별 sex · 가입금액 · 납입주기 k · 이율 i · 사업비 …)`,
+    `  위험률.csv         산출방법서에 쓴 위험률 (연령 × 남·여)`,
+    ``,
+    `■ 돌리는 법`,
+    `  python ${base}_일괄산출.py`,
+    `  마지막 줄 근처에 보장마다 10만원당 · 보험료와 합계를 찍는다 (RESULT · COMPARE 줄은 앱이 견주는 줄).`,
+    ``,
+    `■ 값을 바꾸려면`,
+    `  조건.csv · 위험률.csv 를 엑셀이나 메모장으로 열어 "값" 칸만 고치고 저장한다(엑셀은 "CSV UTF-8").`,
+    `  성별은 sex 줄에 "남" 또는 "여". 보험기간·납입기간은 스크립트의 담보 셀(n · m)에 있다.`,
+    ``,
+  ].join("\r\n");
+  return zipStore([
+    [`${base}_일괄산출.py`, enc.encode(pythonScript(out))],
+    ["조건.csv", enc.encode(csvText(inputs))],
+    ["위험률.csv", enc.encode(csvText(rates))],
+    ["읽어보기.txt", enc.encode("﻿" + guide)],
+  ]);
+}

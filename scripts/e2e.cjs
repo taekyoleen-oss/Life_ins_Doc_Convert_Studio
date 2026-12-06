@@ -323,15 +323,24 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("[보기 → 조건] 숨기기 · 보이기 — 숨기면 보험료 산출 창이 넓어진다", pw1 > pw0 + 200 && (await p.locator(".form-body").count()) === 1, `${Math.round(pw0)} → ${Math.round(pw1)}`);
   // 엑셀 탭 — 내려받는 엑셀과 같은 칸(수식)
   await p.click(`${PANE} .calc-tabs button:has-text('엑셀')`);
+  const xlTabs = await p.$$eval(`${PANE} .calc-units [role=tab]`, (e) => e.map((x) => x.textContent));
+  await p.click(`${PANE} .calc-units [role=tab]:has-text('주계약')`);
   await p.waitForSelector(`${PANE} .calc-xlsx-grid td.xf`);
-  ok("엑셀 탭: 장마다 칸 미리보기 · 현가율부터는 수식(=)", (await p.locator(`${PANE} .calc-xlsx-grid td.xf`).count()) > 100 && (await p.textContent(`${PANE} .calc-units`)).includes("주계약"));
+  ok("엑셀 탭: 장 차례 조건 · 위험률 · 주계약 — 주계약 장은 현가율부터 수식(=)", xlTabs[0] === "조건" && xlTabs[1] === "위험률" && xlTabs.includes("주계약")
+    && (await p.locator(`${PANE} .calc-xlsx-grid td.xf`).count()) > 100, xlTabs.join(" | "));
   // VBA 탭 — 단계마다 옮긴 모듈 · .bas · .zip(엑셀 + VBA)
   await p.click(`${PANE} .calc-tabs button:has-text('VBA')`);
   const paneVba = await p.textContent(`${PANE} .calc-code`);
   ok("VBA 탭: Attribute VB_Name · Option Explicit · S01 유지자 → M07 보험료 구역 · LifeCalc_Run", paneVba.includes('Attribute VB_Name = "LifeCalc"') && paneVba.includes("Option Explicit") && paneVba.includes("' === S01 유지자 ===") && paneVba.includes("Public Sub LifeCalc_Run()"));
-  const [zipDl] = await Promise.all([p.waitForEvent("download"), p.click(`${PANE} .calc-vba button:has-text('엑셀 + VBA 내려받기')`)]);
-  const zipBuf = require("fs").readFileSync(await zipDl.path()).toString("latin1");
-  ok("[엑셀 + VBA 내려받기] → .zip 에 엑셀 · .bas · .py · 넣는 법", zipDl.suggestedFilename().endsWith("_보험료계산.zip") && [".xlsx", ".bas", ".py", ".txt"].every((x) => zipBuf.includes(x)), zipDl.suggestedFilename());
+  const [xlsmDl] = await Promise.all([p.waitForEvent("download"), p.click(`${PANE} .calc-vba button:has-text('엑셀/VBA 내려받기')`)]);
+  const xlsmFiles = unzipStored(fs.readFileSync(await xlsmDl.path()));
+  const xlsmCt = (xlsmFiles["[Content_Types].xml"] || Buffer.alloc(0)).toString("utf8");
+  const xlsmWb = (xlsmFiles["xl/workbook.xml"] || Buffer.alloc(0)).toString("utf8");
+  ok("[엑셀/VBA 내려받기] → .xlsm 하나에 VBA 프로젝트 · 장 차례 조건 → 위험률 → 주계약", xlsmDl.suggestedFilename().endsWith("_보험료계산.xlsm") && !!xlsmFiles["xl/vbaProject.bin"] && xlsmCt.includes("macroEnabled")
+    && /<sheet name="조건"[^>]*\/>\s*<sheet name="위험률"/.test(xlsmWb), `${xlsmDl.suggestedFilename()} [${Object.keys(xlsmFiles).length}개]`);
+  const [pyZipDl] = await Promise.all([p.waitForEvent("download"), p.click(`${PANE} .calc-vba button:has-text('파이썬 내려받기')`)]);
+  const pyZipFiles = Object.keys(unzipStored(fs.readFileSync(await pyZipDl.path())));
+  ok("[파이썬 내려받기] → .zip 에 스크립트 · 조건.csv · 위험률.csv · 읽어보기", pyZipDl.suggestedFilename().endsWith("_파이썬.zip") && pyZipFiles.some((n) => n.endsWith(".py")) && ["조건.csv", "위험률.csv"].every((n) => pyZipFiles.includes(n)), pyZipFiles.join(", "));
   // 파이썬 · 산출 흐름 탭은 창 안에
   await p.click(`${PANE} .calc-tabs button:has-text('파이썬')`);
   ok("파이썬 탭: 셀 17개가 창 안에", (await p.locator(`${PANE} .py-cell`).count()) === 17);
@@ -399,8 +408,15 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
 
   // 0-6) 산출 흐름 — 보험료가 나오는 차례를 이어진 상자로: 상자마다 설명 · 식 · 파이썬 코드 · 값, 앱 · 파이썬 · 엑셀 비교 (파이썬 실행은 Pyodide 를 받아야 하므로 여기서는 하지 않는다)
   const headBtns = await p.$$eval("header > button, header > details > summary", (e) => e.map((x) => x.textContent.trim()));
-  ok("머리 단추 차례: ＝ 보험료 계산 · 산출 흐름 · 불러오기 · 패키지 · 샘플 · 내보내기 · 설정", headBtns.join("|").replace(/ ▾/g, "").includes("산출 흐름|불러오기|패키지|샘플|내보내기|설정") && headBtns[0].includes("보험료 계산"), headBtns.join(" | "));
-  await p.click("header > button:has-text('산출 흐름')");
+  ok("머리 단추 차례: ＝ 보험료 계산 · 불러오기 · 패키지 · 샘플 · 내보내기 · 설정 (산출 흐름은 보험료 산출 창의 탭)", headBtns.join("|").replace(/ ▾/g, "").includes("보험료 계산|불러오기|패키지|샘플|내보내기|설정") && !headBtns.includes("산출 흐름"), headBtns.join(" | "));
+  await p.click("header > button:has-text('보험료 계산')");
+  await p.waitForSelector(PANE);
+  // 이미 열린 창에서 다시 누르면 창 테두리를 반짝여 알린다(예전에는 아무 일이 없는 것처럼 보였다)
+  await p.click("header > button:has-text('보험료 계산')");
+  await p.waitForTimeout(150);
+  ok("[＝ 보험료 계산] 을 다시 누르면 열린 창을 반짝여 알린다", await p.evaluate((sel) => document.querySelector(sel).getAnimations().length > 0, PANE));
+  await p.click(`${PANE} .calc-tabs button:has-text('산출 흐름')`);
+  await p.click(`${PANE} button:has-text('창으로 크게')`);
   const FLOW = "[role=dialog][aria-label='산출 흐름']";
   await p.waitForSelector(`${FLOW} [data-flow]`);
   const flowIds = await p.$$eval(`${FLOW} [data-flow]`, (e) => e.map((x) => x.dataset.flow));
@@ -415,29 +431,74 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("산출 흐름: 보험료 상자(10만원당 261)를 누르면 받는 값 · 내는 값 · 식 · 산출 값 · 파이썬 코드가 옆에", premBox.includes("261") && ["받는 값", "내는 값", "산출방법서", "앞 단계", "산출 값", "파이썬 코드", "아직 실행하지 않았습니다"].every((t) => flowSide.includes(t))
     && (await p.locator(`${FLOW} .flow-side .formula-preview .katex`).count()) >= 1 && (await p.locator(`${FLOW} .flow-side .flow-code .flow-ln`).count()) >= 5, `${premBox} · ${flowSide.slice(0, 100)}`);
   await p.click(`${FLOW} button:has-text('앱 · 파이썬 · 엑셀 비교')`);
-  await p.waitForTimeout(300);
+  await p.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes("지금 내려받는 엑셀") && !document.querySelector(sel).textContent.includes("계산 중"), `${FLOW} .flow-side`, { timeout: 15000 }).catch(() => {});
   const cmpText = (await p.textContent(`${FLOW} .flow-cmp`)).replace(/\s+/g, " ");
-  ok("산출 흐름: 비교 표 — 보장마다 N* · PVB · P · G₁ · 10만원당과 합계, 파이썬 '실행 전' · 엑셀 '올리기 전' · 엑셀 파일 올리기", (await p.locator(`${FLOW} .flow-cmp tr[data-key]`).count()) >= 10
-    && cmpText.includes("실행 전") && cmpText.includes("올리기 전") && cmpText.includes("342,500") && (await p.locator(`${FLOW} input[aria-label='엑셀 계산 파일']`).count()) === 1, cmpText.slice(0, 160));
+  const cmpSide = (await p.textContent(`${FLOW} .flow-side`)).replace(/\s+/g, " ");
+  ok("산출 흐름: 비교 표 — 보장마다 N* · PVB · P · G₁ · 10만원당과 합계, 파이썬 '실행 전' · 엑셀은 처음부터 지금 내려받는 엑셀의 값(앱과 같음) · 고친 엑셀 올리기", (await p.locator(`${FLOW} .flow-cmp tr[data-key]`).count()) >= 10
+    && cmpText.includes("실행 전") && !cmpText.includes("올리기 전") && !cmpText.includes("계산 중") && cmpSide.includes("지금 내려받는 엑셀") && !cmpSide.includes("어긋") && cmpText.includes("342,500") && (await p.locator(`${FLOW} input[aria-label='엑셀 계산 파일']`).count()) === 1, cmpText.slice(0, 160));
   const [flPy] = await Promise.all([p.waitForEvent("download"), p.click(`${FLOW} button:has-text('파이썬 내려받기')`)]);
-  const flPyText = fs.readFileSync(await flPy.path(), "utf8");
-  const [flZip] = await Promise.all([p.waitForEvent("download"), p.click(`${FLOW} button:has-text('엑셀 + VBA 내려받기')`)]);
-  const flFiles = unzipStored(fs.readFileSync(await flZip.path()));
-  const flXlName = Object.keys(flFiles).find((n) => n.endsWith("_보험료계산.xlsx")) || "", flXlBuf = flFiles[flXlName] || Buffer.alloc(0);
-  const flBas = Object.entries(flFiles).find(([n]) => n.endsWith("_산출.bas"));
-  const flBasText = flBas ? new TextDecoder("euc-kr").decode(flBas[1]) : "";
-  ok("산출 흐름: 파이썬(.py — 단계마다 주석) · 엑셀 + VBA 묶음(.zip — .xlsx 수식 · .bas 산출 과정 · .py · 넣는 법) 내려받기", flPy.suggestedFilename().endsWith("_일괄산출.py") && (flPyText.match(/^# /gm) || []).length >= 30 && flPyText.includes("COMPARE")
-    && flZip.suggestedFilename().endsWith("_보험료계산.zip") && flXlBuf.slice(0, 2).toString("latin1") === "PK" && !!flFiles["VBA_가져오기.txt"] && Object.keys(flFiles).some((n) => n.endsWith("_일괄산출.py"))
-    && flBasText.startsWith('Attribute VB_Name = "LifeCalc"') && flBasText.includes("Public Sub LifeCalc_Run()") && flBasText.includes("' === S01 유지자 ==="),
-    `${flPy.suggestedFilename()} ${flPyText.length}자 · ${flZip.suggestedFilename()} [${Object.keys(flFiles).join(", ")}]`);
+  const flPyFiles = unzipStored(fs.readFileSync(await flPy.path()));
+  const flPyName = Object.keys(flPyFiles).find((n) => n.endsWith(".py")) || "", flPyText = (flPyFiles[flPyName] || Buffer.alloc(0)).toString("utf8");
+  const [flXlsm] = await Promise.all([p.waitForEvent("download"), p.click(`${FLOW} button:has-text('엑셀/VBA 내려받기')`)]);
+  const flXlBuf = fs.readFileSync(await flXlsm.path()), flXlFiles = unzipStored(flXlBuf);
+  ok("산출 흐름: 파이썬(.zip — 단계마다 주석 단 .py + 조건 · 위험률 csv) · 엑셀/VBA(.xlsm — 수식 + VBA 프로젝트) 내려받기", flPy.suggestedFilename().endsWith("_파이썬.zip") && (flPyText.match(/^# /gm) || []).length >= 30 && flPyText.includes("COMPARE")
+    && flXlsm.suggestedFilename().endsWith("_보험료계산.xlsm") && flXlBuf.slice(0, 2).toString("latin1") === "PK" && !!flXlFiles["xl/vbaProject.bin"],
+    `${flPy.suggestedFilename()} [${Object.keys(flPyFiles).join(", ")}] · ${flXlsm.suggestedFilename()}`);
   // 앱이 만든 엑셀에는 수식만 있다 — 그대로 올리면 "엑셀에서 한 번 열어 저장" 하라고 알린다(틀린 값으로 견주지 않는다)
-  await p.setInputFiles(`${FLOW} input[aria-label='엑셀 계산 파일']`, { name: "수식만.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: flXlBuf });
+  await p.setInputFiles(`${FLOW} input[aria-label='엑셀 계산 파일']`, { name: "수식만.xlsm", mimeType: "application/vnd.ms-excel.sheet.macroEnabled.12", buffer: flXlBuf });
   await p.waitForTimeout(600);
   const xlNote = await p.textContent(`${FLOW} .flow-side .calc-warn`).catch(() => "");
   ok("산출 흐름: 계산값이 없는 엑셀을 올리면 엑셀에서 열어 저장하라고 알린다", xlNote.includes("엑셀에서 한 번 열어 저장"), xlNote.slice(0, 100));
+  ok("산출 흐름: 수식만 든 파일이면 엑셀 값은 지금 내려받는 엑셀 그대로(비교가 비지 않는다)", !(await p.textContent(`${FLOW} .flow-cmp`)).includes("계산 중"));
   await p.screenshot({ path: `${OUT}/s1d_flow.png` });
+  // 오른쪽 탭 셋 — 모듈 · 대표연령 보험료 · 조건별 보험료
+  const sideTabs = await p.$$eval(`${FLOW} [role=tablist][aria-label='오른쪽 보기'] [role=tab]`, (e) => e.map((x) => x.textContent.trim()));
+  ok("산출 흐름 오른쪽 탭 셋: 모듈 · 대표연령 보험료 · 조건별 보험료", sideTabs.join("|") === "모듈|대표연령 보험료|조건별 보험료", sideTabs.join(" | "));
+  await p.click(`${FLOW} [role=tab]:has-text('대표연령 보험료')`);
+  const REP = `${FLOW} [aria-label='대표연령 보험료']`;
+  await p.waitForSelector(`${REP} .flow-rep`);
+  const repHead = (await p.textContent(`${REP} .flow-rep thead`)).replace(/\s+/g, " ");
+  const repSum = (await p.textContent(`${REP} .flow-sumrow`)).replace(/\s+/g, " ");
+  ok("대표연령 보험료: 보장마다 Dₓ · N* · Mₓ · PVB · P · G · 10만원당 · 보험료, 합계 342,500원", ["N*", "PVB", "P", "G", "10만원당"].every((t) => repHead.includes(t)) && repSum.includes("342,500")
+    && (await p.locator(`${REP} .flow-rep tbody tr`).count()) === 3, `${repHead} / ${repSum}`);
+  await p.fill(`${REP} input[aria-label='가입나이']`, "50");
+  await p.waitForTimeout(400);
+  const repSum50 = (await p.textContent(`${REP} .flow-sumrow`)).replace(/\s+/g, " ");
+  ok("대표연령 보험료: 가입나이를 50 으로 바꾸면 결과가 바뀐다(맨 위 산출 조건은 그대로)", !repSum50.includes("342,500") && /\d/.test(repSum50), repSum50);
+  await p.click(`${FLOW} [role=tab]:has-text('조건별 보험료')`);
+  const GRID = `${FLOW} [aria-label='조건별 보험료']`;
+  await p.waitForSelector(`${GRID} .flow-cond`);
+  const ageRows = await p.locator(`${GRID} .flow-cond tbody tr`).count();
+  const ageLines = await p.locator(`${GRID} svg[aria-label='성별·연령별 보험료 그래프'] polyline`).count();
+  ok("조건별 보험료 — 성별·연령별: 가입나이 줄마다 남 · 여 보험료 표와 그래프 선 둘", ageRows >= 5 && ageLines === 2, `${ageRows}줄 · 선 ${ageLines}개`);
+  const svgBox = await p.locator(`${GRID} svg[aria-label='성별·연령별 보험료 그래프']`).boundingBox();
+  await p.mouse.move(svgBox.x + svgBox.width / 2, svgBox.y + svgBox.height / 2);
+  await p.waitForTimeout(200);
+  ok("조건별 보험료 그래프: 마우스를 올리면 툴팁", (await p.locator(`${GRID} .calc-tip`).count()) === 1);
+  await p.selectOption(`${GRID} select[aria-label='조건별 보험료 보기']`, "term");
+  await p.fill(`${GRID} input[aria-label='납입기간']`, "10, 25");
+  await p.press(`${GRID} input[aria-label='납입기간']`, "Enter");
+  await p.waitForTimeout(400);
+  const termHead = (await p.textContent(`${GRID} .flow-cond thead`)).replace(/\s+/g, " ");
+  ok("조건별 보험료 — 보험기간·납입기간별: 납입기간을 쉼표로 '10, 25' 로 바꾸면 그 열로, 가입 조건에 없는 25년납은 「—」", termHead.includes("10") && termHead.includes("25")
+    && (await p.locator(`${GRID} td.flow-na`).count()) >= 1, termHead);
+  // 가운데 구분선 — 키보드(← →)로도 움직이고, 다시 열어도 그 너비
+  const SEP = `${FLOW} [role=separator][aria-label='흐름도와 설명 사이 구분선']`;
+  const sep0 = Number(await p.getAttribute(SEP, "aria-valuenow"));
+  await p.focus(SEP);
+  await p.keyboard.press("ArrowLeft");
+  await p.keyboard.press("ArrowLeft");
+  const sep1 = Number(await p.getAttribute(SEP, "aria-valuenow"));
+  ok("산출 흐름 구분선: ← 로 왼쪽 흐름도가 좁아지고 이 브라우저에 기억한다", sep1 < sep0 && (await p.evaluate(() => localStorage.getItem("life_ins_doc_convert_studio:flow-split"))) !== null, `${sep0} → ${sep1}`);
+  // 상자를 누르면 오른쪽은 [모듈] 탭으로
+  await p.click(`${FLOW} [data-flow='${premId}']`);
+  ok("조건별 보험료 탭에서 상자를 누르면 오른쪽이 [모듈] 탭으로", (await p.getAttribute(`${FLOW} [role=tab]:has-text('모듈')`, "aria-selected")) === "true");
   await p.click(`${FLOW} header button:has-text('닫기')`);
   await p.waitForTimeout(300);
+  // 보험료 산출 창을 닫고 산출방법서를 다시 켠다
+  await p.click(".seg button:has-text('보험료 산출')");
+  await p.click(".seg button:has-text('산출방법서')");
+  await p.waitForSelector(".doc-body");
 
   await p.click(".seg button:has-text('YAML')");           // 아래 1)~7)은 YAML 편집기로
   await p.waitForSelector(".cm-editor");
@@ -1001,7 +1062,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 고친 산출방법서 반영 · 자유설계보험으로 보내기가 먼저, 나머지 넷은 추가기능(개발중)으로 비활성",
     JSON.stringify(expItems.slice(0, 7).map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "고친 산출방법서 반영…", "자유설계보험으로 보내기 — MethodSpec .json"]) && expItems.slice(0, 7).every((x) => !x[1])
     && expItems.length === 11 && expItems.slice(7).every((x) => x[1]) && (await q.textContent("details[open] .menu-list")).includes("추가기능 (개발중)"), JSON.stringify(expItems));
-  ok("공유 화면: 머리에 [산출 흐름] · [설정 ▾]", (await q.locator("header > button", { hasText: /^산출 흐름$/ }).count()) === 1 && (await q.locator("header summary", { hasText: "설정" }).count()) === 1);
+  ok("공유 화면: 머리에 [＝ 보험료 계산] · [설정 ▾] (산출 흐름은 그 창의 탭)", (await q.locator("header > button", { hasText: /^산출 흐름$/ }).count()) === 0 && (await q.locator("header > button", { hasText: "보험료 계산" }).count()) === 1 && (await q.locator("header summary", { hasText: "설정" }).count()) === 1);
   ok("[열기] 는 [불러오기]", (await q.locator("header > button.btn-primary", { hasText: /^불러오기$/ }).count()) === 1 && (await q.locator("header button", { hasText: /^열기$/ }).count()) === 0);
   await q.keyboard.press("Escape");
   await q.click("summary:has-text('샘플')");
@@ -1016,7 +1077,9 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("암보험: 탭 셋(주계약 · 암입원특약 · 암수술특약) · 사망률 없음 · 보험료가 나온다", tabs.length === 3 && tabs[1].includes("암입원특약") && tabs[2].includes("암수술특약")
     && (await q.locator(".doc-body tr", { hasText: "사망률" }).count()) === 0 && trialC.includes("240,270"), `${tabs.join(" / ")} · ${trialC.slice(0, 120)}`);
   // 산출 흐름 — 계약 단위가 여럿이면 단위 탭(주계약 · 특약)으로 나눠 보인다, 합계는 늘 전체
-  await q.click("header > button:has-text('산출 흐름')");
+  await q.click("header > button:has-text('보험료 계산')");
+  await q.click("section[aria-label='보험료 산출'] .calc-tabs button:has-text('산출 흐름')");
+  await q.click("section[aria-label='보험료 산출'] button:has-text('창으로 크게')");
   await q.waitForSelector("[role=dialog][aria-label='산출 흐름'] [data-flow=total]");
   const qFlowTabs = await q.$$eval("[role=dialog][aria-label='산출 흐름'] [role=tablist][aria-label='계약 단위'] [role=tab]", (e) => e.map((x) => x.textContent));
   await q.click("[role=dialog][aria-label='산출 흐름'] [role=tab]:has-text('암입원특약')");
@@ -1025,6 +1088,9 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("암보험 산출 흐름: 계약 단위 탭 셋 · 특약 탭에는 그 특약의 갈래 하나 · 합계 240,270원", qFlowTabs.length === 3 && qFlowTabs[1].includes("암입원특약")
     && (await q.locator("[role=dialog][aria-label='산출 흐름'] [data-flow$=':prem']").count()) === 1 && qFlowTotal.includes("240,270"), `${qFlowTabs.join(" / ")} · ${qFlowTotal}`);
   await q.click("[role=dialog][aria-label='산출 흐름'] header button:has-text('닫기')");
+  await q.click(".seg button:has-text('보험료 산출')");
+  await q.click(".seg button:has-text('산출방법서')");
+  await q.waitForSelector(".doc-body");
   await q.click(".unit-tabs .unit-tab:has-text('암입원특약')");
   await q.click(".card[data-card=B01] .card-head");                     // 보장 카드를 펼쳐야 담보 덩이가 그려진다
   await q.waitForTimeout(600);

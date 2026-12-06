@@ -7,7 +7,8 @@ import { withFormulas } from "@/lib/methoddoc/formulas";
 import { calcFlow, compareFlow, pythonCompare } from "@/lib/methoddoc/calc-flow";
 import { calcPython } from "@/lib/methoddoc/calc-py";
 import { calcSheets, computeSavings, computeSpec, SAVINGS_SCENARIOS } from "@/lib/methoddoc/calc";
-import { calcWorkbook, workbookResults } from "@/lib/methoddoc/calc-xlsx";
+import { calcBook, calcWorkbook, workbookResults } from "@/lib/methoddoc/calc-xlsx";
+import { evalBook } from "@/lib/methoddoc/xlsx-eval";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { SAMPLES } from "@/lib/samples";
 import { attachTables, readXlsxAll, sampleSheet } from "@/lib/sheet";
@@ -78,10 +79,13 @@ describe.each([["whole", contract], ["cancerPlan", contract], ["savings", saveCo
     expect(flow.compare.filter((r) => r.key in blank.values)).toEqual([]);   // n · m · 배수처럼 값으로 적힌 칸만 읽힌다
     if (spec.savings) return;   // 적립형의 만기환급금은 표의 W 열 — 엑셀이 계산해야 생긴다(scripts/check-calc-xlsx.ps1 이 본다)
     // 엑셀이 계산해 저장한 것처럼 결과 칸을 채운다 — ① 줄 번호를 넣어 어느 줄이 어느 열쇠인지 알아내고 ② 그 자리에 앱 값을 넣는다
-    const fill = (value: (unit: number, row: number, col: number) => string) => book.map((rows, ui) => {
-      const rc = rows[0].indexOf("보험료 계산 · 결과 (담보마다)");
+    // 조건 · 위험률 장은 그대로 — 결과 칸 제목이 있는 장(계약 단위)만 차례로 채운다
+    const fill = (value: (unit: number, row: number, col: number) => string) => { let u = -1; return book.map((rows) => {
+      const rc = rows[0]?.indexOf("보험료 계산 · 결과 (담보마다)") ?? -1;
+      if (rc < 0) return rows;
+      const ui = ++u;
       return rows.map((row, ri) => (ri < 2 || !row[rc] ? row : Object.assign([...row], Object.fromEntries(Array.from({ length: 12 }, (_, k) => [rc + 1 + k, value(ui, ri, k)])))));
-    });
+    }); };
     const where = workbookResults(flow.calc, fill((_u, ri, k) => String(ri * 100 + k))).values;
     const app = Object.fromEntries(flow.compare.map((r) => [r.key, r.app]));
     const at = new Map(Object.entries(where).filter(([k]) => k !== "합계.prem").map(([k, v]) => [`${k.split(".")[0]}|${Math.floor(v / 100)}|${v % 100}`, k]));
@@ -165,5 +169,18 @@ describe("산출 흐름 — 갈래와 비교", () => {
     expect(off.rows.filter((r) => !r.ok).map((r) => r.key)).toEqual([pvb.key, "합계.prem"]);
     expect(pythonCompare(`=== 견줄 값 ===\nRESULT []\nCOMPARE ${JSON.stringify(app)}\n`)).toEqual(app);
     expect(pythonCompare("오류")).toBeUndefined();
+  });
+});
+
+describe("앱이 만든 엑셀 — 수식을 앱 안에서 계산(evalBook)한 값이 앱과 같다", () => {
+  it.each(SAMPLES.map((s) => [s.id] as const))("%s", (id) => {
+    const c = id === "savings" ? saveContract : contract;
+    const spec = sample(id), flow = calcFlow(spec, c);
+    const { sheets, names } = calcBook(spec, flow.calc);
+    const r = workbookResults(flow.calc, evalBook(sheets, names));
+    expect(r.problems).toEqual([]);
+    const cmp = compareFlow(flow.compare, undefined, r.values);
+    expect(cmp.rows.filter((x) => x.xl === undefined).map((x) => x.key)).toEqual([]);
+    expect(cmp.first, JSON.stringify(cmp.first)).toBeUndefined();
   });
 });

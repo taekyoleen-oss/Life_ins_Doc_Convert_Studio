@@ -1,18 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { calcFlow, compareFlow, pythonCompare, type FlowModule } from "@/lib/methoddoc/calc-flow";
-import { pythonScript } from "@/lib/methoddoc/calc-py";
-import { workbookResults } from "@/lib/methoddoc/calc-xlsx";
-import { calcBundle } from "@/lib/methoddoc/calc-vba";
+import { ownWorkbookResults, workbookResults } from "@/lib/methoddoc/calc-xlsx";
+import { CalcDownloads } from "./PremiumSheet";
 import { PAY_METHODS, sheetsByUnit, type CalcContract } from "@/lib/methoddoc/calc";
 import { subSup } from "@/lib/methoddoc/render";
 import { yearTerm, type MethodSpec } from "@/lib/methoddoc/spec";
-import { download } from "@/lib/export";
 import { readXlsxAll } from "@/lib/sheet";
 import { formulaHtml } from "./DocPreview";
 import { loadPyodide, type Pyodide } from "./PythonPanel";
+import FlowPremium from "./FlowPremium";
 import "./calc-flow.css";
+
+/** 오른쪽 탭 — 모듈(고른 상자의 설명) · 대표연령 보험료 · 조건별 보험료 */
+const SIDE_TABS = [["mod", "모듈"], ["rep", "대표연령 보험료"], ["grid", "조건별 보험료"]] as const;
+type SideTab = (typeof SIDE_TABS)[number][0];
+/** 흐름도 : 오른쪽 너비 — 이 브라우저에 기억 */
+const SPLIT_KEY = "life_ins_doc_convert_studio:flow-split", SPLIT0 = 0.46;
+const readSplit = () => { try { const v = Number(localStorage.getItem(SPLIT_KEY)); return v > 0 && v < 1 ? v : SPLIT0; } catch { return SPLIT0; } };
 
 /**
  * 산출 흐름 — 보험료 산출을 이어진 상자(모듈)로 보인다. 통계 프로그램의 흐름도처럼 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 산출 값이 나온다.
@@ -38,13 +44,23 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
   const units = useMemo(() => sheetsByUnit(flow.calc), [flow]);
   const [unitAt, setUnitAt] = useState(0);
   /** 고른 상자의 id — "compare" 면 비교 표 */
-  const [view, setView] = useState("doc");
+  const [view, pickView] = useState("doc");
+  const [side, setSideRaw] = useState<SideTab>("mod");
+  /** 보험료 탭은 처음 열 때 만들고, 뒤로는 숨겨 둔다 — 탭을 오가도 고른 값 · 표를 다시 세지 않게 */
+  const [premTab, setPremTab] = useState<"rep" | "grid" | null>(null);
+  const setSide = (id: SideTab) => { setSideRaw(id); if (id !== "mod") setPremTab(id); };
+  /** 상자 · 비교를 고르면 오른쪽은 [모듈] 탭으로 */
+  const setView = (id: string) => { pickView(id); setSide("mod"); };
+  const [split, setSplitRaw] = useState(readSplit);
+  const setSplit = (v: number) => { setSplitRaw(v); try { localStorage.setItem(SPLIT_KEY, String(v)); } catch { /* 저장소를 못 쓰면 이번 창에서만 */ } };
   const [runs, setRuns] = useState<Run[]>(() => flow.cells.map(() => IDLE));
   const [status, setStatus] = useState("");
   const [xl, setXl] = useState<{ name: string; values: Record<string, number> } | null>(null);
   const [xlNote, setXlNote] = useState("");
+  /** 지금 내려받는 엑셀의 수식을 앱 안에서 계산한 값 — 올린 파일이 없을 때의 엑셀 값(비교를 처음 열 때 한 번 센다) */
+  const [own, setOwn] = useState<Record<string, number> | null>(null);
   const py = useRef<Pyodide | null>(null);
-  useEffect(() => { setRuns(flow.cells.map(() => IDLE)); setXl(null); setXlNote(""); }, [flow]);
+  useEffect(() => { setRuns(flow.cells.map(() => IDLE)); setXl(null); setXlNote(""); setOwn(null); }, [flow]);
 
   const unit = units[Math.min(unitAt, units.length - 1)];
   const lanes = useMemo(() => (unit?.sheets ?? []).map((s) => s.id), [unit]);
@@ -67,7 +83,13 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
 
   const last = runs[runs.length - 1];
   const pyVals = last?.state === "done" ? pythonCompare(last.out) : undefined;
-  const cmp = useMemo(() => compareFlow(flow.compare, pyVals, xl?.values), [flow, pyVals, xl]);
+  useEffect(() => {
+    if (view !== "compare" || own) return;
+    const id = setTimeout(() => { try { setOwn(ownWorkbookResults(spec, flow.calc).values); } catch { setOwn({}); } }, 0);
+    return () => clearTimeout(id);
+  }, [view, own, spec, flow]);
+  const xlVals = xl?.values ?? own ?? undefined;
+  const cmp = useMemo(() => compareFlow(flow.compare, pyVals, xlVals), [flow, pyVals, xlVals]);
   const done = runs.filter((r) => r.state === "done").length;
   const sel = flow.modules.find((m) => m.id === view);
 
@@ -107,7 +129,6 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
     finally { running.current = false; setBusy(false); }
   };
 
-  const file = (spec.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_");
   const upload = async (f: File | undefined) => {
     if (!f) return;
     try {
@@ -128,8 +149,7 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
         <header className="calc-head">
           <h2>산출 흐름 <span>{spec.meta.productName || "(이름 없음)"} — 보험료가 나오는 차례를 상자로 이었습니다. 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 값이 오른쪽에 나옵니다</span></h2>
           <button className="btn-primary" disabled={busy} onClick={() => runTo(flow.cells.length - 1)} title="모든 단계를 위에서부터 브라우저 안의 파이썬으로 실행합니다">{busy ? "실행 중…" : "▶ 차례로 실행"}</button>
-          <button className="btn" onClick={() => download(`${file}_보험료계산.zip`, calcBundle(spec, contract, file).zip, "application/zip")} title="엑셀 수식(.xlsx) · 산출 과정 VBA(.bas) · 파이썬(.py) · VBA 넣는 법을 한 묶음으로">엑셀 + VBA 내려받기 (.zip)</button>
-          <button className="btn" onClick={() => download(`${file}_일괄산출.py`, pythonScript(flow.cells), "text/x-python")} title="모든 단계를 한 파일로 — 파이썬이 있는 PC 에서 그대로 실행됩니다">파이썬 내려받기 (.py)</button>
+          <CalcDownloads spec={spec} contract={contract} />
           <button className={view === "compare" ? "btn-primary" : "btn"} onClick={() => setView("compare")}>앱 · 파이썬 · 엑셀 비교</button>
           {!inline && <button className="btn" onClick={onClose}>닫기</button>}
         </header>
@@ -145,7 +165,7 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
             {units.map((u, i) => <button key={u.unit} role="tab" aria-selected={u === unit} className={u === unit ? "on" : ""} onClick={() => setUnitAt(i)}>{u.unit}<small>{u.sheets.length}개 {flow.savings ? "예시" : "보장"}</small></button>)}
           </div>
         )}
-        <div className="calc-body">
+        <div className="calc-body flow-body" style={{ "--flow-split": `${(split * 100).toFixed(1)}%` } as CSSProperties}>
           <div className="flow-map thin-scroll">
             <div className="flow-canvas" style={{ width: place.width, height: place.height }}>
               <svg width={place.width} height={place.height} aria-hidden>
@@ -170,13 +190,19 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
               })}
             </div>
           </div>
+          <SplitBar value={split} onChange={setSplit} />
           <div className="flow-side thin-scroll">
-            {view === "compare" ? (
-              <Compare cmp={cmp} ran={!!pyVals} xl={xl} note={xlNote} onUpload={upload} onPick={setView} />
+            <div className="calc-tabs flow-side-tabs" role="tablist" aria-label="오른쪽 보기">
+              {SIDE_TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={side === id} className={side === id ? "on" : ""} onClick={() => setSide(id)}>{label}</button>)}
+            </div>
+            {side === "mod" && (view === "compare" ? (
+              <Compare cmp={cmp} ran={!!pyVals} xl={xl} own={!!own} note={xlNote} onUpload={upload} onReset={() => { setXl(null); setXlNote(""); }} onPick={setView} />
             ) : sel ? (
               <Detail key={sel.id} m={sel} run={sel.cell < 0 ? undefined : runs[sel.cell]} name={(id) => { const x = flow.modules.find((o) => o.id === id); return x ? `${x.laneName ? `${x.laneName} — ` : ""}${x.name}` : id; }}
                 onPick={setView} onRun={() => runTo(sel.cell)} busy={busy} />
-            ) : null}
+            ) : null)}
+            {/* 맨 위 산출 조건이 바뀌면 그 값으로 새로 시작한다(key) */}
+            {premTab && <div hidden={side === "mod"}><FlowPremium key={JSON.stringify(contract)} spec={spec} contract={contract} tab={premTab} /></div>}
           </div>
         </div>
       </>
@@ -254,17 +280,17 @@ function Detail({ m, run, name, onPick, onRun, busy }: { m: FlowModule; run?: Ru
   );
 }
 
-function Compare({ cmp, ran, xl, note, onUpload, onPick }: { cmp: ReturnType<typeof compareFlow>; ran: boolean; xl: { name: string } | null; note: string; onUpload: (f?: File) => void; onPick: (id: string) => void }) {
-  const any = ran || !!xl;
+function Compare({ cmp, ran, xl, own, note, onUpload, onReset, onPick }: { cmp: ReturnType<typeof compareFlow>; ran: boolean; xl: { name: string } | null; own: boolean; note: string; onUpload: (f?: File) => void; onReset: () => void; onPick: (id: string) => void }) {
+  const any = ran || !!xl || own;
   return (
     <>
       <h3 className="flow-title">앱 · 파이썬 · 엑셀 비교</h3>
       <p className="flow-desc">같은 식을 세 가지로 계산해 값이 같은지 봅니다. 앱은 산출방법서의 식을 바로 읽어 낸 값입니다.</p>
       <ol className="flow-steps">
         <li><b>파이썬</b> — 맨 위 [▶ 차례로 실행]을 누르면 채워집니다. {ran ? "실행했습니다." : "아직 실행 전입니다."}</li>
-        <li><b>엑셀</b> — [엑셀 내려받기 (수식)]로 받은 파일을 엑셀에서 한 번 열어 저장한 뒤 여기에 올리세요.{" "}
-          <label className="btn flow-upload">엑셀 파일 올리기<input type="file" accept=".xlsx" aria-label="엑셀 계산 파일" hidden onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = ""; }} /></label>
-          {xl && <em> {xl.name}</em>}</li>
+        <li><b>엑셀</b> — {xl ? <>올린 파일 <em>{xl.name}</em> 의 값입니다. <button type="button" className="flow-link" onClick={onReset}>지금 엑셀로 되돌리기</button></>
+          : <>지금 내려받는 엑셀(.xlsm)의 수식을 앱 안에서 계산한 값입니다{own ? "" : " (계산 중…)"}. 엑셀에서 고쳐 저장한 파일을 올리면 그 값으로 견줍니다.</>}{" "}
+          <label className="btn flow-upload">고친 엑셀 올리기<input type="file" accept=".xlsx,.xlsm" aria-label="엑셀 계산 파일" hidden onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = ""; }} /></label></li>
       </ol>
       {note && <p className="calc-warn">{note}</p>}
       {any && (cmp.first
@@ -279,7 +305,7 @@ function Compare({ cmp, ran, xl, note, onUpload, onPick }: { cmp: ReturnType<typ
                 <td><button type="button" className="flow-link" onClick={() => onPick(r.module)} title="이 값이 나오는 단계 보기">{r.label}</button></td>
                 <td className="num">{num(r.app, r.digits)}</td>
                 <td className="num">{r.py !== undefined ? num(r.py, r.digits) : ran ? "—" : "실행 전"}</td>
-                <td className="num">{r.xl !== undefined ? num(r.xl, r.digits) : xl ? "—" : "올리기 전"}</td>
+                <td className="num">{r.xl !== undefined ? num(r.xl, r.digits) : xl || own ? "—" : "계산 중"}</td>
                 <td className="num">{r.diff === undefined ? "" : r.ok ? "같음" : r.diff.toExponential(2)}</td>
               </tr>
             </FragmentRow>
@@ -287,6 +313,30 @@ function Compare({ cmp, ran, xl, note, onUpload, onPick }: { cmp: ReturnType<typ
         </tbody>
       </table>
     </>
+  );
+}
+
+/**
+ * 흐름도와 오른쪽 사이 세로 막대 — 끌거나 ←→ 키로 너비를 바꾸고, 두 번 누르면 처음 비율로.
+ * 양쪽에 최소 너비(흐름도 220px · 오른쪽 320px)를 둔다. Studio 의 창 막대(Splitter)와 같은 모양(.split)
+ */
+function SplitBar({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const clamp = (v: number, width: number) => Math.min(Math.max(v, 0.15, 220 / width), 0.85, 1 - 320 / width);
+  const width = (el: Element) => el.parentElement!.getBoundingClientRect().width;
+  return (
+    <div role="separator" tabIndex={0} aria-orientation="vertical" aria-valuenow={Math.round(value * 100)} aria-valuemin={15} aria-valuemax={85} aria-label="흐름도와 설명 사이 구분선"
+      className="split split-x flow-split" title="끌어서 흐름도와 오른쪽 너비를 바꿉니다 (← → 키 · 두 번 누르면 처음대로)"
+      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const r = e.currentTarget.parentElement!.getBoundingClientRect();
+        onChange(clamp((e.clientX - r.left) / r.width, r.width));
+      }}
+      onKeyDown={(e) => {
+        const d = ({ ArrowLeft: -0.02, ArrowRight: 0.02 } as Record<string, number>)[e.key];
+        if (d) { e.preventDefault(); onChange(clamp(value + d, width(e.currentTarget))); }
+      }}
+      onDoubleClick={() => onChange(SPLIT0)} />
   );
 }
 

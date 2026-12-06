@@ -11,7 +11,10 @@ $xl.Visible = $false; $xl.DisplayAlerts = $false
 try {
   $wb = $xl.Workbooks.Open($full)
   $xl.CalculateFull()
-  $ws = $wb.Worksheets.Item(1)
+  # 결과가 든 장 — 1행에 "보험료 계산 · 결과" 제목이 있는 첫 장(「조건」 · 「위험률」 다음의 계약 단위 장)
+  $ws = $null
+  foreach ($sh in $wb.Worksheets) { if (-not $ws) { foreach ($c in 1..200) { if ($sh.Cells.Item(1, $c).Text -like "보험료 계산 · 결과*") { $ws = $sh; break } } } }
+  if (-not $ws) { throw "결과 장을 찾지 못했습니다" }
   $ok = $true
   # 결과 칸: 2행에서 담보 이름 열을 찾고, 결과 이름 열에서 줄을 찾는다
   $used = $ws.UsedRange

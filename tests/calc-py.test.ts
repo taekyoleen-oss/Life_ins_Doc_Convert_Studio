@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { calcPython, pyName, pythonScript, toPython } from "@/lib/methoddoc/calc-py";
+import { calcPython, pyName, pythonBundle, pythonScript, toPython } from "@/lib/methoddoc/calc-py";
+import { unzip } from "@/lib/methoddoc/extract";
 import { computeSavings, computeSpec, parseEquation, SAVINGS_SCENARIOS } from "@/lib/methoddoc/calc";
 import { jsonToSpec, yamlToSpec } from "@/lib/conditions/yaml";
 import { SAMPLES } from "@/lib/samples";
@@ -64,6 +65,25 @@ describe("보험료 계산 → 파이썬", () => {
     expect(got.map((g) => [g.name, g.per100k, g.premium])).toEqual(want.benefits.map((b) => [b.name, b.per100k, b.premium]));
     // 준비금도 찍힌다
     expect(r.stdout).toContain("t, V(10만원당), W(10만원당), 환급률");
+  }, 60000);
+
+  // 파이썬 내려받기(.zip) — 스크립트가 같은 폴더의 조건.csv · 위험률.csv 를 읽는다. 조건.csv 의 성별을 바꾸면 여자 보험료가 나온다
+  it.skipIf(!py)("파이썬 묶음 — 조건.csv · 위험률.csv 를 읽고, 성별을 바꾸면 그 보험료", async () => {
+    const files = await unzip(pythonBundle(spec, contract, "종신"));
+    expect([...files.keys()].sort()).toEqual(["읽어보기.txt", "위험률.csv", "조건.csv", "종신_일괄산출.py"].sort());
+    const dir = mkdtempSync(join(tmpdir(), "calc-pyz-"));
+    for (const [nm, b] of files) writeFileSync(join(dir, nm), b);
+    const cond = new TextDecoder().decode(files.get("조건.csv")!);
+    expect(cond).toContain("x,40,가입나이");
+    expect(new TextDecoder().decode(files.get("위험률.csv")!)).toContain("사망률 (남),사망률 (여)");
+    const run = () => {
+      const r = spawnSync(py!, [join(dir, "종신_일괄산출.py")], { encoding: "utf8", cwd: tmpdir(), env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+      expect(r.status, r.stderr).toBe(0);
+      return (JSON.parse(r.stdout.split("\n").find((l) => l.startsWith("RESULT "))!.slice(7)) as { per100k: number; premium: number }[]).map((g) => [g.per100k, g.premium]);
+    };
+    expect(run()).toEqual(computeSpec(spec, contract).benefits.map((b) => [b.per100k, b.premium]));
+    writeFileSync(join(dir, "조건.csv"), cond.replace("sex,남,", "sex,여,"));
+    expect(run()).toEqual(computeSpec(spec, { ...contract, sex: "F" }).benefits.map((b) => [b.per100k, b.premium]));
   }, 60000);
 
   // 샘플마다 — 2대질병(납입자수 곱 결합 식) · 일당형 · 급부 위험률을 따로 적은 수술 · 확정연금 급부(납입지원)까지 파이썬이 같은 값을 낸다

@@ -3,7 +3,9 @@
 import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { calcSheets, PAY_METHODS, sheetsByUnit, type CalcColumn, type CalcContract, type CalcSheet, type CalcSheets } from "@/lib/methoddoc/calc";
-import { calcBundle } from "@/lib/methoddoc/calc-vba";
+import { calcXlsm } from "@/lib/methoddoc/calc-vba";
+import { pythonBundle } from "@/lib/methoddoc/calc-py";
+import { download } from "@/lib/export";
 import { subSup } from "@/lib/methoddoc/render";
 import { yearTerm, yearTerms, type MethodSpec } from "@/lib/methoddoc/spec";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
@@ -68,14 +70,6 @@ export default function PremiumSheet({ spec, contract, setContract, onClose, inl
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  /**
-   * 엑셀로 — **위험률과 계약·기초율만 값**이고 현가율부터 유지자수·납입자수·기수·보험료까지는 엑셀 수식이다.
-   * 그래서 이 파일 하나만으로 산출 과정을 따라가고, 값을 바꿔 다시 계산해 볼 수 있다.
-   */
-  const xlsx = () => {   // 엑셀과 함께 같은 계산의 VBA(.bas) · 파이썬(.py) · 넣는 법을 한 묶음으로
-    const base = (spec.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_");
-    save(`${base}_보험료계산.zip`, calcBundle(spec, contract, base).zip, "application/zip");
-  };
 
   /** 지금 보는 담보의 표만 값으로 (CSV) */
   const csv = () => {
@@ -98,7 +92,7 @@ export default function PremiumSheet({ spec, contract, setContract, onClose, inl
         ) : (
         <header className="calc-head">
           <h2>{sav ? "적립액 계산" : "보험료 계산"} <span>{spec.meta.productName || "(이름 없음)"} — 산출방법서의 식을 그대로 읽어 이 앱이 계산합니다</span></h2>
-          <button className="btn-primary" onClick={xlsx} title="엑셀 수식(계약 단위마다 한 장 — 위험률과 계약·기초율만 값, 현가율부터 수식) · 산출 과정 VBA(.bas) · 파이썬(.py) 한 묶음">엑셀 + VBA 내려받기 (.zip)</button>
+          <CalcDownloads spec={spec} contract={contract} calc={calc} primary />
           <button className="btn" onClick={() => setPython(true)} title="같은 계산을 단계마다 주석 단 파이썬 셀로 — 브라우저에서 실행하거나 .py 로 내려받습니다">Python 일괄 산출</button>
           <button className="btn" onClick={csv}>{sav ? "이 표만 CSV (값)" : "이 담보만 CSV (값)"}</button>
           <button className="btn" onClick={() => setFull((f) => !f)} aria-pressed={full} title={full ? "창을 원래 크기로 되돌립니다" : "창을 화면 가득히 넓혀 표를 한눈에 봅니다"}>{full ? "↙ 원래 크기로" : "⤢ 전체 보기"}</button>
@@ -288,5 +282,18 @@ export function ContractBar({ spec, contract, setContract, calc }: { spec: Metho
       <span className="fld-hint">조건에 저장하지 않습니다 — 계약 한 점은 계산할 때만 씁니다</span>
       {sav ? <span className="ml-auto calc-total">기본보험료 월 <b>{won(calc.premium)}</b> <small>값은 모두 기본보험료 1원당 — 원 = 값 × 기본보험료</small></span> : <span className="ml-auto calc-total">보험료 합계 <b>{won(calc.premium)}</b> <small>10만원당 {calc.per100k.toLocaleString("ko-KR")}원{units.length > 1 ? ` · ${units.map((u) => `${u.unit} ${won(u.premium)}`).join(" · ")}` : ""}</small></span>}
     </div>
+  );
+}
+
+/** 산출 결과 내려받기 두 단추 — 엑셀(VBA 가 든 .xlsm) · 파이썬(스크립트 + 조건.csv · 위험률.csv 묶음 .zip) */
+export function CalcDownloads({ spec, contract, calc, primary }: { spec: MethodSpec; contract: CalcContract; calc?: CalcSheets; primary?: boolean }) {
+  const file = (spec.meta.productName || "상품").replace(/[\/:*?"<>|]/g, "_");
+  return (
+    <>
+      <button className={primary ? "btn-primary" : "btn"} onClick={() => download(`${file}_보험료계산.xlsm`, calcXlsm(spec, contract, calc).bytes, "application/vnd.ms-excel.sheet.macroEnabled.12")}
+        title="조건 · 위험률 · 계약 단위별 기수식 시트(수식) + 같은 계산의 VBA 모듈 — 매크로 사용 통합 문서">엑셀/VBA 내려받기 (.xlsm)</button>
+      <button className="btn" onClick={() => download(`${file}_파이썬.zip`, pythonBundle(spec, contract, file, calc), "application/zip")}
+        title="일괄 산출 스크립트(.py)와 같은 폴더에서 읽는 조건.csv · 위험률.csv — 값을 고쳐 다시 돌릴 수 있습니다">파이썬 내려받기 (.zip)</button>
+    </>
   );
 }

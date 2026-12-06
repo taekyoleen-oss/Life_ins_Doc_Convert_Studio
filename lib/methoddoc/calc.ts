@@ -661,6 +661,8 @@ export interface CalcColumn {
   formula: string;
   /** rate 표에서 온 값 · discount 이율에서 나온 현가율 · series 식으로 만든 계열 */
   kind: "rate" | "discount" | "series";
+  /** 위험률 열이면 그 위험률 id(RateRef.id) — 엑셀의 「위험률」 시트를 가리킨다 */
+  rateId?: string;
   digits: number;
   values: number[];
   /** 그 자리의 값이 어떤 값들로 나왔는지 (칸을 눌렀을 때) — 식에 나오는 기호와 그 값.
@@ -786,7 +788,7 @@ export function calcSheets(spec: MethodSpec, contract: CalcContract = CALC_DEFAU
       const mo = buildModel(spec, eqs, known, scalar, n, meth);
       const rateSyms = [...new Set(syms.map((x) => x.sym))];
       const sourceOf = (sym: string) => syms.find((x) => x.sym === sym)?.rate;
-      fillSheet(sheet, mo, [...rateSyms, ...(known.w ? ["w"] : [])].map((sym) => ({ sym, label: label[sym] ?? sym, values: known[sym] ?? [],
+      fillSheet(sheet, mo, [...rateSyms, ...(known.w ? ["w"] : [])].map((sym) => ({ sym, label: label[sym] ?? sym, values: known[sym] ?? [], rateId: sourceOf(sym)?.id,
         formula: sym === "w" ? "조건 1.3. 적용해지율 — 납입기간 중" : `위험률 표에서 온 값${sourceOf(sym)?.source ? ` — ${sourceOf(sym)!.source}` : ""}` })), label, n, contract.age, COL_ORDER);
       const p = premiumOf(mo, amount);
       sheet.per100k = p.per100k;
@@ -807,7 +809,7 @@ export function calcSheets(spec: MethodSpec, contract: CalcContract = CALC_DEFAU
  * 계산 표의 열과 값 — 위험률 · 현가율 · 계열(유지자 lx(k) 먼저, 그 뒤 order 차례) · 표 아래 한 값. 보장성 담보와 적립형 예시가 함께 쓴다.
  * 열 하나를 세우지 못하면 그 열만 빼고 warnings 에 적는다
  */
-function fillSheet(sheet: CalcSheet, mo: Model, rates: { sym: string; label: string; values: number[]; formula: string }[], label: Record<string, string>, n: number, age: number, order: string[], digits: Record<string, number> = {}) {
+function fillSheet(sheet: CalcSheet, mo: Model, rates: { sym: string; label: string; values: number[]; formula: string; rateId?: string }[], label: Record<string, string>, n: number, age: number, order: string[], digits: Record<string, number> = {}) {
   for (const r of rates) sheet.cols.push({ ...r, kind: "rate", digits: 8, parts: NO_PARTS, offset: 0 });
   // 현가율 — 위험률 바로 오른쪽. 값이 아니라 적용이율에서 나오는 식이다(D 는 v^t 를, C 는 v^{t+½} 를 쓴다)
   for (const [sym, why] of [["v^t", "그 해 초의 현가율 — 유지자수·납입자수의 현가 D·D′ 에 쓴다"],
@@ -954,7 +956,7 @@ function savingsSheets(spec: MethodSpec, contract: CalcContract): CalcSheets {
     try {
       const syms = bm ? [...new Set(symsOf(bm).map((x) => x.sym))] : [];
       const src = (sym: string) => bm && symsOf(bm).find((x) => x.sym === sym)?.rate.source;
-      fillSheet(sheet, mo, syms.map((sym) => ({ sym, label: label[sym] ?? sym, values: mo.known[sym] ?? [], formula: `위험률 표에서 온 값${src(sym) ? ` — ${src(sym)}` : ""}` })),
+      fillSheet(sheet, mo, syms.map((sym) => ({ sym, label: label[sym] ?? sym, values: mo.known[sym] ?? [], rateId: bm ? symsOf(bm).find((x) => x.sym === sym)?.rate.id : undefined, formula: `위험률 표에서 온 값${src(sym) ? ` — ${src(sym)}` : ""}` })),
         label, n, contract.age, [...COL_ORDER.filter((x) => !SAVE_ORDER.includes(x)), ...SAVE_ORDER], SAVE_DIGITS);
       const w = valueOf(mo, "W", n), paid = valueOf(mo, "납입누계", n);
       sheet.maturity = { won: Math.round(w * G), ratio: paid ? w / paid : 0 };
