@@ -2,80 +2,21 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import type { MethodSpec } from "@/lib/methoddoc/spec";
-import { calcSheets, computeByPayMethod, computeSavings, SAVINGS_SCENARIOS, sheetsByUnit, yearRows, type CalcContract } from "@/lib/methoddoc/calc";
+import { computeByPayMethod, computeSavings, SAVINGS_SCENARIOS, sheetsByUnit, yearRows, type CalcContract, type CalcSheets } from "@/lib/methoddoc/calc";
 import { calcBook } from "@/lib/methoddoc/calc-xlsx";
 import { colLetter, type XCell } from "@/lib/methoddoc/xlsx";
 import { calcVba, vbaBytes, vbaGuide } from "@/lib/methoddoc/calc-vba";
 import { download } from "@/lib/export";
-import PremiumSheet, { CalcDownloads, ContractBar } from "./PremiumSheet";
-import PythonPanel from "./PythonPanel";
-import CalcFlow from "./CalcFlow";
 import LineChart from "./LineChart";
 
 /**
- * 보험료 산출 창 — 조건 오른쪽. [계산] 을 누른 때의 조건(스냅숏)으로 계산하고, 계약 줄은 바로 반영한다.
- * 요약·그래프 · 계산 시트 · 엑셀 · 파이썬 · VBA · 산출 흐름이 모두 같은 계산(calcSheets)에서 나온다.
+ * 보험료 산출 내용 — 산출 흐름 창의 오른쪽 탭(요약 · 그래프 · 엑셀 · VBA). 모두 같은 계산(calcSheets)에서 나온다.
  */
-const TABS = [["sum", "요약 · 그래프"], ["sheet", "계산 시트"], ["xlsx", "엑셀"], ["py", "파이썬"], ["vba", "VBA"], ["flow", "산출 흐름"]] as const;
-type TabId = (typeof TABS)[number][0];
 const won = (v: number) => `${Math.round(v).toLocaleString("ko-KR")}원`;
 
-interface Props {
-  spec: MethodSpec;
-  contract: CalcContract;
-  setContract: (c: CalcContract) => void;
-  /** 계산 시트 · 산출 흐름을 화면 가득히(기존 창으로) */
-  onSheetWindow: () => void;
-  onFlowWindow: () => void;
-  tools: ReactNode;
-}
+type Calc = CalcSheets;
 
-export default function CalcPane({ spec, contract, setContract, onSheetWindow, onFlowWindow, tools }: Props) {
-  const [snap, setSnap] = useState(spec);
-  const [tab, setTab] = useState<TabId>("sum");
-  const stale = snap !== spec;
-  const calc = useMemo(() => calcSheets(snap, contract), [snap, contract]);
-  const file = (snap.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_");
-
-  return (
-    <div className="calc-pane">
-      <div className="pane-head">
-        <b>보험료 산출</b>
-        <button className="btn-primary" onClick={() => setSnap(spec)} title="지금 조건(카드 · YAML)으로 다시 계산합니다">＝ 계산</button>
-        {stale && <span className="calc-stale" role="status">● 조건이 바뀌었습니다 — [계산]을 누르면 반영됩니다</span>}
-        <span className="flex-1" />
-        <CalcDownloads spec={snap} contract={contract} calc={calc} />
-        {tools}
-      </div>
-      <ContractBar spec={snap} contract={contract} setContract={setContract} calc={calc} />
-      <div className="calc-tabs" role="tablist" aria-label="보험료 산출 보기">
-        {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>)}
-      </div>
-      <div className="calc-pane-body thin-scroll">
-        {tab === "sum" && <Summary spec={snap} contract={contract} calc={calc} />}
-        {tab === "sheet" && (
-          <>
-            <div className="calc-tools"><button className="btn" onClick={onSheetWindow} title="같은 표를 화면 가득한 창으로 봅니다">⤢ 창으로 크게</button></div>
-            <PremiumSheet spec={snap} contract={contract} setContract={setContract} inline />
-          </>
-        )}
-        {tab === "xlsx" && <XlsxView spec={snap} calc={calc} dl={<CalcDownloads spec={snap} contract={contract} calc={calc} />} />}
-        {tab === "py" && <PythonPanel spec={snap} contract={contract} inline />}
-        {tab === "vba" && <VbaView spec={snap} contract={contract} calc={calc} file={file} dl={<CalcDownloads spec={snap} contract={contract} calc={calc} primary />} />}
-        {tab === "flow" && (
-          <>
-            <div className="calc-tools"><button className="btn" onClick={onFlowWindow} title="산출 흐름을 화면 가득한 창으로 봅니다">⤢ 창으로 크게</button></div>
-            <CalcFlow spec={snap} contract={contract} inline />
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-type Calc = ReturnType<typeof calcSheets>;
-
-function Summary({ spec, contract, calc }: { spec: MethodSpec; contract: CalcContract; calc: Calc }) {
+export function Summary({ spec, contract, calc }: { spec: MethodSpec; contract: CalcContract; calc: Calc }) {
   const byPay = useMemo(() => (spec.savings ? [] : computeByPayMethod(spec, contract)), [spec, contract]);
   const sav = useMemo(() => (spec.savings ? SAVINGS_SCENARIOS.map((s) => computeSavings(spec, contract, s.id)) : null), [spec, contract]);
   const rows = useMemo(() => (sav ? sav[0].rows.map((r) => ({ t: r.t, age: r.age, paid: r.paid, reserve: r.av, surrender: r.w })) : yearRows(calc)), [sav, calc]);
@@ -127,7 +68,7 @@ function YearChart({ rows, names }: { rows: { t: number; age: number; paid: numb
 const cellText = (c: XCell) => (c === null || c === undefined ? "" : typeof c === "object" ? ("f" in c ? `=${c.f}` : "s" in c ? c.s : String(c.v)) : String(c));
 
 /** 엑셀 수식 미리보기 — 내려받는 .xlsx 와 같은 장 · 같은 칸(위험률과 계약 · 기초율만 값, 나머지는 수식) */
-function XlsxView({ spec, calc, dl }: { spec: MethodSpec; calc: Calc; dl: ReactNode }) {
+export function XlsxView({ spec, calc, dl }: { spec: MethodSpec; calc: Calc; dl: ReactNode }) {
   const book = useMemo(() => calcBook(spec, calc), [spec, calc]);
   const [at, setAt] = useState(0);
   const sh = book.sheets[Math.min(at, book.sheets.length - 1)];
@@ -156,7 +97,7 @@ function XlsxView({ spec, calc, dl }: { spec: MethodSpec; calc: Calc; dl: ReactN
 }
 
 /** VBA — 같은 계산을 단계마다 옮긴 모듈. 내려받는 .xlsm 에 들어 있고 .bas 로도 받는다 */
-function VbaView({ spec, contract, calc, file, dl }: { spec: MethodSpec; contract: CalcContract; calc: Calc; file: string; dl: ReactNode }) {
+export function VbaView({ spec, contract, calc, file, dl }: { spec: MethodSpec; contract: CalcContract; calc: Calc; file: string; dl: ReactNode }) {
   const vba = useMemo(() => calcVba(spec, contract, calc), [spec, contract, calc]);
   return (
     <div className="calc-vba">

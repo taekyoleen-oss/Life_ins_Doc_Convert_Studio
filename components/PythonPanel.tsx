@@ -33,7 +33,8 @@ export function loadPyodide(): Promise<Pyodide> {
 
 type Run = { state: "idle" | "running" | "done" | "error"; out: string };
 
-export default function PythonPanel({ spec, contract, onClose, inline }: { spec: MethodSpec; contract: CalcContract; onClose?: () => void; inline?: boolean }) {
+/** 보험료 산출 창(산출 흐름)의 [파이썬] 탭 */
+export default function PythonPanel({ spec, contract }: { spec: MethodSpec; contract: CalcContract }) {
   const cells = useMemo(() => calcPython(spec, contract), [spec, contract]);
   const [runs, setRuns] = useState<Run[]>(() => cells.map(() => ({ state: "idle", out: "" })));
   const [status, setStatus] = useState<string>("");
@@ -86,7 +87,6 @@ export default function PythonPanel({ spec, contract, onClose, inline }: { spec:
           <button className="btn-primary" onClick={runAll} title="모든 셀을 차례로 브라우저 안에서 실행합니다 (Pyodide)">▶ 전부 실행</button>
           <button className="btn" onClick={reset} disabled={!done}>처음부터</button>
           <button className="btn" onClick={download} title="셀을 한 파일(.py)로 — 바깥 파이썬으로 돌려도 같은 값">.py 내려받기</button>
-          {!inline && <button className="btn" onClick={onClose}>닫기</button>}
         </header>
         <p className="fld-hint">계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {yearTerm(spec, contract.payYears) ?? contract.payYears}년납 · k={contract.freq} · 가입금액 {(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원 — 값은 계약·기초율·위험률뿐이고 나머지는 식입니다. {done}/{cells.length} 셀 실행됨.{status && <b className="ml-2 text-amber-700">{status}</b>}</p>
         <div className="py-cells thin-scroll">
@@ -94,12 +94,7 @@ export default function PythonPanel({ spec, contract, onClose, inline }: { spec:
         </div>
       </>
   );
-  if (inline) return <div className="calc-inline">{body}</div>;
-  return (
-    <div className="modal-back no-print" style={{ zIndex: 90 }} onClick={onClose}>
-      <div className="modal py-modal" onClick={(e) => e.stopPropagation()}>{body}</div>
-    </div>
-  );
+  return <div className="calc-inline">{body}</div>;
 }
 
 function Cell({ i, cell, run, onRun }: { i: number; cell: PyCell; run: Run; onRun: () => void }) {

@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import dynamic from "next/dynamic";
 import { calcSheets, PAY_METHODS, sheetsByUnit, type CalcColumn, type CalcContract, type CalcSheet, type CalcSheets } from "@/lib/methoddoc/calc";
 import { calcXlsm } from "@/lib/methoddoc/calc-vba";
 import { pythonBundle } from "@/lib/methoddoc/calc-py";
@@ -10,8 +9,6 @@ import { subSup } from "@/lib/methoddoc/render";
 import { yearTerm, yearTerms, type MethodSpec } from "@/lib/methoddoc/spec";
 import { savingsTerm, savingsTerms } from "@/lib/methoddoc/savings";
 import { formulaHtml } from "./DocPreview";
-// 파이썬 창은 열 때만 받는다
-const PythonPanel = dynamic(() => import("./PythonPanel"), { ssr: false });
 
 const SUM_ASSURED: [number, string][] = [[1e7, "1천만원"], [3e7, "3천만원"], [5e7, "5천만원"], [1e8, "1억원"], [2e8, "2억원"], [3e8, "3억원"], [5e8, "5억원"]];
 
@@ -27,10 +24,6 @@ const SUM_ASSURED: [number, string][] = [[1e7, "1천만원"], [3e7, "3천만원"
 interface Props {
   spec: MethodSpec;
   contract: CalcContract;
-  setContract: (c: CalcContract) => void;
-  onClose?: () => void;
-  /** 보험료 산출 창 안에 — 머리·계약 줄은 그 창이 맡는다 */
-  inline?: boolean;
 }
 
 /** 엑셀처럼 A · B · … · AA 열 이름 */
@@ -48,13 +41,11 @@ const headOf = (sym: string, sav?: boolean) => (sym.startsWith("v^") ? sym : ["S
 /** 고른 칸 — 열만 고르면 t 는 없다 */
 type Pick = { col: CalcColumn; t?: number } | { scalar: CalcSheet["scalars"][number] } | null;
 
-export default function PremiumSheet({ spec, contract, setContract, onClose, inline }: Props) {
+/** 보험료 산출 창(산출 흐름)의 [계산 시트] 탭 — 머리·계약 줄은 그 창이 맡는다 */
+export default function PremiumSheet({ spec, contract }: Props) {
   const calc = useMemo(() => calcSheets(spec, contract), [spec, contract]);
   const [at, setAt] = useState(0);
   const [pick, setPick] = useState<Pick>(null);
-  const [python, setPython] = useState(false);
-  /** 전체 보기 — 창을 화면 가득히(표가 넓다). 다시 누르면 원래 크기로 */
-  const [full, setFull] = useState(false);
   const units = useMemo(() => sheetsByUnit(calc), [calc]);
   const [unitAt, setUnitAt] = useState(0);
   const unit = units[Math.min(unitAt, units.length - 1)];
@@ -84,23 +75,10 @@ export default function PremiumSheet({ spec, contract, setContract, onClose, inl
 
   const body = (
       <>
-        {inline ? (
-          <div className="calc-tools">
-            <span className="fld-hint">열 제목이나 값을 누르면 그 값을 만든 식과 쓰인 값이 오른쪽에 나옵니다.</span>
-            <button className="btn" onClick={csv}>{sav ? "이 표만 CSV (값)" : "이 담보만 CSV (값)"}</button>
-          </div>
-        ) : (
-        <header className="calc-head">
-          <h2>{sav ? "적립액 계산" : "보험료 계산"} <span>{spec.meta.productName || "(이름 없음)"} — 산출방법서의 식을 그대로 읽어 이 앱이 계산합니다</span></h2>
-          <CalcDownloads spec={spec} contract={contract} calc={calc} primary />
-          <button className="btn" onClick={() => setPython(true)} title="같은 계산을 단계마다 주석 단 파이썬 셀로 — 브라우저에서 실행하거나 .py 로 내려받습니다">Python 일괄 산출</button>
+        <div className="calc-tools">
+          <span className="fld-hint">열 제목이나 값을 누르면 그 값을 만든 식과 쓰인 값이 오른쪽에 나옵니다.</span>
           <button className="btn" onClick={csv}>{sav ? "이 표만 CSV (값)" : "이 담보만 CSV (값)"}</button>
-          <button className="btn" onClick={() => setFull((f) => !f)} aria-pressed={full} title={full ? "창을 원래 크기로 되돌립니다" : "창을 화면 가득히 넓혀 표를 한눈에 봅니다"}>{full ? "↙ 원래 크기로" : "⤢ 전체 보기"}</button>
-        <button className="btn" onClick={onClose}>닫기</button>
-        </header>
-        )}
-
-        {!inline && <ContractBar spec={spec} contract={contract} setContract={(c) => { setContract(c); setPick(null); }} calc={calc} />}
+        </div>
 
         {calc.missingRates.length > 0 && <p className="calc-warn">값 표가 없어 0 으로 둔 위험률: {calc.missingRates.join(", ")} — [위험률 표] 창에서 열을 이으세요</p>}
         {!calc.sheets.length && <p className="calc-warn">담보가 없습니다 — 조건의 [보장] 카드에서 담보를 먼저 더하세요.</p>}
@@ -246,13 +224,7 @@ export default function PremiumSheet({ spec, contract, setContract, onClose, inl
         )}
       </>
   );
-  if (inline) return <div className="calc-inline">{body}</div>;
-  return (
-    <div className={`modal-back no-print ${full ? "calc-full-back" : ""}`} onClick={onClose}>
-      <div className={`modal calc-modal ${full ? "calc-full" : ""}`} onClick={(e) => e.stopPropagation()}>{body}</div>
-      {python && <PythonPanel spec={spec} contract={contract} onClose={() => setPython(false)} />}
-    </div>
-  );
+  return <div className="calc-inline">{body}</div>;
 }
 
 /** 계약 줄 — 성별·나이·기간·납입방법·가입금액(적립형은 보험기간·기본보험료)과 보험료 합계. 계약은 조건에 싣지 않는다 */

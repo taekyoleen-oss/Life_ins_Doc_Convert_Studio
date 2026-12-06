@@ -3,18 +3,20 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { calcFlow, compareFlow, pythonCompare, type FlowModule } from "@/lib/methoddoc/calc-flow";
 import { ownWorkbookResults, workbookResults } from "@/lib/methoddoc/calc-xlsx";
-import { CalcDownloads } from "./PremiumSheet";
-import { PAY_METHODS, sheetsByUnit, type CalcContract } from "@/lib/methoddoc/calc";
+import PremiumSheet, { CalcDownloads, ContractBar } from "./PremiumSheet";
+import PythonPanel from "./PythonPanel";
+import { Summary, VbaView, XlsxView } from "./CalcViews";
+import { sheetsByUnit, type CalcContract } from "@/lib/methoddoc/calc";
 import { subSup } from "@/lib/methoddoc/render";
-import { yearTerm, type MethodSpec } from "@/lib/methoddoc/spec";
+import type { MethodSpec } from "@/lib/methoddoc/spec";
 import { readXlsxAll } from "@/lib/sheet";
 import { formulaHtml } from "./DocPreview";
 import { loadPyodide, type Pyodide } from "./PythonPanel";
 import FlowPremium from "./FlowPremium";
 import "./calc-flow.css";
 
-/** 오른쪽 탭 — 모듈(고른 상자의 설명) · 대표연령 보험료 · 조건별 보험료 */
-const SIDE_TABS = [["mod", "모듈"], ["rep", "대표연령 보험료"], ["grid", "조건별 보험료"]] as const;
+/** 오른쪽 탭 — 모듈(고른 상자의 설명 · 파이썬 코드) · 대표연령 · 조건별 보험료, 그리고 보험료 산출(요약 · 그래프 · 계산 시트 · 엑셀 · 파이썬 · VBA) */
+const SIDE_TABS = [["mod", "모듈"], ["sum", "요약 · 그래프"], ["rep", "대표연령 보험료"], ["grid", "조건별 보험료"], ["sheet", "계산 시트"], ["xlsx", "엑셀"], ["py", "파이썬"], ["vba", "VBA"]] as const;
 type SideTab = (typeof SIDE_TABS)[number][0];
 /** 흐름도 : 오른쪽 너비 — 이 브라우저에 기억 */
 const SPLIT_KEY = "life_ins_doc_convert_studio:flow-split", SPLIT0 = 0.46;
@@ -39,16 +41,17 @@ const num = (v: number | string, digits = 6) => {
   return v.toLocaleString("ko-KR", { maximumFractionDigits: digits });
 };
 
-export default function CalcFlow({ spec, contract, onClose, inline }: { spec: MethodSpec; contract: CalcContract; onClose?: () => void; inline?: boolean }) {
+/** [＝ 보험료 계산] 이 여는 창 — 왼쪽 흐름도, 오른쪽은 처음에 요약 · 그래프 */
+export default function CalcFlow({ spec, contract, setContract, onClose }: { spec: MethodSpec; contract: CalcContract; setContract: (c: CalcContract) => void; onClose: () => void }) {
   const flow = useMemo(() => calcFlow(spec, contract), [spec, contract]);
   const units = useMemo(() => sheetsByUnit(flow.calc), [flow]);
   const [unitAt, setUnitAt] = useState(0);
   /** 고른 상자의 id — "compare" 면 비교 표 */
   const [view, pickView] = useState("doc");
-  const [side, setSideRaw] = useState<SideTab>("mod");
+  const [side, setSideRaw] = useState<SideTab>("sum");
   /** 보험료 탭은 처음 열 때 만들고, 뒤로는 숨겨 둔다 — 탭을 오가도 고른 값 · 표를 다시 세지 않게 */
   const [premTab, setPremTab] = useState<"rep" | "grid" | null>(null);
-  const setSide = (id: SideTab) => { setSideRaw(id); if (id !== "mod") setPremTab(id); };
+  const setSide = (id: SideTab) => { setSideRaw(id); if (id === "rep" || id === "grid") setPremTab(id); };
   /** 상자 · 비교를 고르면 오른쪽은 [모듈] 탭으로 */
   const setView = (id: string) => { pickView(id); setSide("mod"); };
   const [split, setSplitRaw] = useState(readSplit);
@@ -147,16 +150,15 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
   const body = (
       <>
         <header className="calc-head">
-          <h2>산출 흐름 <span>{spec.meta.productName || "(이름 없음)"} — 보험료가 나오는 차례를 상자로 이었습니다. 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 값이 오른쪽에 나옵니다</span></h2>
+          <h2>보험료 산출 <span>{spec.meta.productName || "(이름 없음)"} — 왼쪽은 보험료가 나오는 차례(산출 흐름)입니다. 상자를 누르면 그 단계의 설명 · 식 · 파이썬 코드 · 값이, 오른쪽 탭에는 산출 결과가 나옵니다</span></h2>
           <button className="btn-primary" disabled={busy} onClick={() => runTo(flow.cells.length - 1)} title="모든 단계를 위에서부터 브라우저 안의 파이썬으로 실행합니다">{busy ? "실행 중…" : "▶ 차례로 실행"}</button>
-          <CalcDownloads spec={spec} contract={contract} />
+          <CalcDownloads spec={spec} contract={contract} calc={flow.calc} />
           <button className={view === "compare" ? "btn-primary" : "btn"} onClick={() => setView("compare")}>앱 · 파이썬 · 엑셀 비교</button>
-          {!inline && <button className="btn" onClick={onClose}>닫기</button>}
+          <button className="btn" onClick={onClose}>닫기</button>
         </header>
+        <ContractBar spec={spec} contract={contract} setContract={setContract} calc={flow.calc} />
         <p className="fld-hint">
-          계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {flow.savings
-            ? `${contract.payYears}년 만기 · 월 기본보험료 ${(contract.basePremium ?? 300000).toLocaleString("ko-KR")}원`
-            : `${yearTerm(spec, contract.payYears) ?? contract.payYears}년납 · ${PAY_METHODS.find(([k]) => k === contract.freq)?.[1] ?? ""} · 가입금액 ${(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원`} — 맨 위 [산출 조건]에서 고른 그대로입니다. 단계 {done}/{flow.cells.length} 실행됨.
+          단계 {done}/{flow.cells.length} 실행됨.
           <span className="flow-legend"><i className="flow-dot flow-idle" />실행 전 <i className="flow-dot flow-run" />실행 중 <i className="flow-dot flow-done" />파이썬으로 실행함 <i className="flow-dot flow-warn" />확인할 것 <i className="flow-dot flow-err" />오류 · 값이 갈림</span>
           {status && <b className="ml-2 text-amber-700">{status}</b>}
         </p>
@@ -201,13 +203,17 @@ export default function CalcFlow({ spec, contract, onClose, inline }: { spec: Me
               <Detail key={sel.id} m={sel} run={sel.cell < 0 ? undefined : runs[sel.cell]} name={(id) => { const x = flow.modules.find((o) => o.id === id); return x ? `${x.laneName ? `${x.laneName} — ` : ""}${x.name}` : id; }}
                 onPick={setView} onRun={() => runTo(sel.cell)} busy={busy} />
             ) : null)}
-            {/* 맨 위 산출 조건이 바뀌면 그 값으로 새로 시작한다(key) */}
-            {premTab && <div hidden={side === "mod"}><FlowPremium key={JSON.stringify(contract)} spec={spec} contract={contract} tab={premTab} /></div>}
+            {side === "sum" && <Summary spec={spec} contract={contract} calc={flow.calc} />}
+            {side === "sheet" && <PremiumSheet spec={spec} contract={contract} />}
+            {side === "xlsx" && <XlsxView spec={spec} calc={flow.calc} dl={null} />}
+            {side === "py" && <PythonPanel spec={spec} contract={contract} />}
+            {side === "vba" && <VbaView spec={spec} contract={contract} calc={flow.calc} file={(spec.meta.productName || "상품").replace(/[\\/:*?"<>|]/g, "_")} dl={null} />}
+            {/* 계약 줄이 바뀌면 그 값으로 새로 시작한다(key) */}
+            {premTab && <div hidden={side !== "rep" && side !== "grid"}><FlowPremium key={JSON.stringify(contract)} spec={spec} contract={contract} tab={premTab} /></div>}
           </div>
         </div>
       </>
   );
-  if (inline) return <div className="calc-inline" aria-label="산출 흐름">{body}</div>;
   return (
     <div className="modal-back calc-full-back no-print" style={{ zIndex: 85 }} onClick={onClose}>
       <div className="modal calc-modal calc-full" role="dialog" aria-label="산출 흐름" onClick={(e) => e.stopPropagation()}>{body}</div>

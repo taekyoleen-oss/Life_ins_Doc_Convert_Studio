@@ -325,7 +325,6 @@ tr.doc-changed > td:first-child { box-shadow: inset 3px 0 0 var(--changed); }
 .lib-target { width: 280px; flex-shrink: 0; font-size: 12px; padding: 3px 6px; }
 
 /* Python 일괄 산출 */
-.modal.py-modal { max-width: 1100px; width: 100%; max-height: 94vh; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .py-cells { min-height: 0; flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
 .py-cell { border: 1px solid var(--border); border-left: 3px solid #cbd5e1; border-radius: 8px; background: #fff; }
 .py-cell.py-done { border-left-color: #2e9e5b; }
@@ -479,12 +478,7 @@ tr.doc-changed > td:first-child { box-shadow: inset 3px 0 0 var(--changed); }
 .cover-table .inp { width: 100%; padding: 2px 4px; font-size: 12px; }
 .cover-added { background: #fef3c7; color: #92400e; }
 
-/* ---------- 보험료 산출 창 (조건 오른쪽) — 요약·그래프 · 계산 시트 · 엑셀 · 파이썬 · VBA · 산출 흐름 ---------- */
-.calc-pane { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-.calc-pane > .calc-bar { margin: 6px 8px 0; }
-.calc-pane > .calc-tabs { margin: 6px 8px 0; border-bottom: 1px solid var(--border); }
-.calc-stale { border-radius: 6px; background: #fffbeb; color: #92400e; padding: 1px 8px; font-size: 12px; }
-.calc-pane-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 8px; overflow: auto; padding: 8px; }
+/* ---------- 보험료 산출 창의 오른쪽 탭 — 요약·그래프 · 계산 시트 · 엑셀 · 파이썬 · VBA ---------- */
 .calc-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .calc-tools > .fld-hint { flex: 1; min-width: 14rem; margin: 0; }
 .calc-inline { display: flex; min-height: 440px; flex: 1; flex-direction: column; gap: 8px; }

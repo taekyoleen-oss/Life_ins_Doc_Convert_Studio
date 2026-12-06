@@ -14,10 +14,8 @@ import dynamic from "next/dynamic";
 const VisionDialog = dynamic(() => import("./VisionDialog"), { ssr: false });
 import RateSheetPane from "./RateSheetPane";
 // 보험료 계산 화면(스프레드시트)은 열 때만 받는다
-const PremiumSheet = dynamic(() => import("./PremiumSheet"), { ssr: false });
 // 산출 흐름(모듈마다 식 · 파이썬 코드 · 값) — 열 때만 받고 그때만 계산한다
 const CalcFlow = dynamic(() => import("./CalcFlow"), { ssr: false });
-const CalcPane = dynamic(() => import("./CalcPane"), { ssr: false });
 import RateLibraryDialog, { type LibPick } from "./RateLibraryDialog";
 import { itemColumns, sanitizeLibrary, virtualizeSources, virtualSource, type RateLibrary } from "@/lib/rate-library";
 import { SAMPLES, SHARED_SAMPLE_IDS, START_SAMPLE_ID } from "@/lib/samples";
@@ -64,16 +62,16 @@ const sanitizeRecent = (raw: unknown): Recent[] => (Array.isArray(raw) ? raw : [
 const when = (t: number) => new Date(t).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 type Tab = "doc" | "latex" | "markdown" | "word" | "original";
-type PaneId = "cond" | "calc" | "doc" | "sheet";
+type PaneId = "cond" | "doc" | "sheet";
 interface Buf { text: string; dirty: boolean }
 type Toast = { text: string; kind: "ok" | "warn" | "err" } | null;
 /** 화면 나눔 — 비율·숨김·크게 보기·왼쪽 탭·펼친 카드. 브라우저에 기억한다 */
 /** `v` 는 저장본 판 — 기본값을 바꾸면 올린다(옛 저장본의 그 값을 한 번 버린다) */
 interface Layout { v: number; split: number; sheetH: number; hide: PaneId[]; max: PaneId | null; left: "form" | "yaml"; open: string[]; /** 식을 보이는 카드 id — 카드마다 [수식 보이기], 기본 숨김 */ formulas: string[] }
-const PANES: PaneId[] = ["cond", "calc", "doc", "sheet"];
-const PANE_NAME: Record<PaneId, string> = { cond: "조건", calc: "보험료 산출", doc: "산출방법서", sheet: "위험률 표" };
-/** v 4 — 보험료 산출 창(calc)을 더했다. 처음엔 숨김 */
-const LAYOUT0: Layout = { v: 4, split: 0.44, sheetH: 0.26, hide: ["calc"], max: null, left: "form", open: ["M01"], formulas: [] };
+const PANES: PaneId[] = ["cond", "doc", "sheet"];
+const PANE_NAME: Record<PaneId, string> = { cond: "조건", doc: "산출방법서", sheet: "위험률 표" };
+/** v 5 — 보험료 산출은 창(산출 흐름)으로 연다. 조건 오른쪽 창(v 4)을 열 때 숨겼던 산출방법서는 한 번 되살린다 */
+const LAYOUT0: Layout = { v: 5, split: 0.44, sheetH: 0.26, hide: [], max: null, left: "form", open: ["M01"], formulas: [] };
 
 const KEY = "life_ins_doc_convert_studio";
 /** 공유 테스트의 의견 받는 곳 — 공개 저장소의 이슈 */
@@ -97,8 +95,7 @@ const writeJson = (k: string, v: unknown) => {
 function sanitizeLayout(raw: unknown): Layout {
   const l = (raw ?? {}) as Partial<Layout>;
   const ratio = (v: unknown, d: number) => (typeof v === "number" && v >= 0.1 && v <= 0.9 ? v : d);
-  // 보험료 산출 창이 없던 옛 저장본(v 3 이하)은 그 창을 숨긴 채로 연다
-  const hide = Array.isArray(l.hide) ? PANES.filter((p) => l.hide!.includes(p) || (p === "calc" && (l.v ?? 0) < 4)) : LAYOUT0.hide;
+  const hide = Array.isArray(l.hide) ? PANES.filter((p) => l.hide!.includes(p) && !(p === "doc" && (l.v ?? 0) < 5)) : LAYOUT0.hide;
   return {
     split: ratio(l.split, LAYOUT0.split), sheetH: ratio(l.sheetH, LAYOUT0.sheetH),
     hide: hide.length === PANES.length ? LAYOUT0.hide : hide, max: PANES.includes(l.max as PaneId) ? (l.max as PaneId) : null,
@@ -271,7 +268,6 @@ export default function Studio() {
   const [rightSel, setRightSel] = useState<string[]>([]);  // 오른쪽에서 고른 경로 → 왼쪽 줄·칸 강조
   const [follow, setFollow] = useState(false);
   const [pal, setPal] = useState(false);                   // 수식·기호 견본 (LaTeX·Markdown 탭 — 커서 자리에)
-  const [calcOpen, setCalcOpen] = useState(false);         // 보험료 계산 화면(스프레드시트)
   const [flowOpen, setFlowOpen] = useState(false);         // 산출 흐름 화면(모듈 흐름도)
   const [calcOn, setCalcOn] = useState<CalcContract>(CALC_DEFAULT);   // 산출 결과에 쓰는 계약 한 점 — 조건에 저장하지 않는다
   const [palLeft, setPalLeft] = useState(false);           // 수식 더하기 (조건 창 — M08 식으로)
@@ -354,13 +350,8 @@ export default function Studio() {
     const next = vis.includes(p) ? vis.filter((x) => x !== p) : [...vis, p];
     return next.length ? { ...l, max: null, hide: PANES.filter((x) => !next.includes(x)) } : l;
   });
-  /** 보험료 산출 창 — 조건 오른쪽에 열고 산출방법서는 숨긴다(위 [보기]에서 다시 켠다) */
-  const openCalc = () => {
-    setLayout((l) => ({ ...l, max: null, hide: PANES.filter((x) => x === "doc" || (x === "sheet" && l.hide.includes("sheet"))) }));
-    // 이미 열려 있으면 바뀌는 것이 없어 눌러도 아무 일이 없는 것처럼 보였다 — 창 테두리를 반짝여 알린다
-    setTimeout(() => document.querySelector('section[aria-label="보험료 산출"]')?.animate(
-      [{ boxShadow: "inset 0 0 0 3px #4A90C2" }, { boxShadow: "inset 0 0 0 3px transparent" }], { duration: 900 }), 60);
-  };
+  /** 보험료 산출 — 왼쪽 산출 흐름 · 오른쪽 산출 결과 창. 첫 화면(조건 · 산출방법서 · 위험률 표)은 그대로 둔다 */
+  const openCalc = () => setFlowOpen(true);
   const showPane = (p: PaneId) => setLayout((l) => ({ ...l, hide: l.hide.filter((x) => x !== p), max: l.max && l.max !== p ? null : l.max }));
   const tools = (p: PaneId) => (
     <span className="pane-tools">
@@ -754,7 +745,7 @@ export default function Studio() {
   const s = parsed.spec;
   const tabs: [Tab, string][] = [["doc", "산출방법서"], ["latex", `LaTeX${latex.dirty ? " ●" : ""}`], ["markdown", `Markdown${md.dirty ? " ●" : ""}`], ["word", fmt.name],
     ...(original ? [["original", `원문 · ${original.name}`] as [Tab, string]] : [])];
-  const right = visible("calc") || visible("doc");
+  const right = visible("doc");
   const top = visible("cond") || right;
   const nTables = specT.rates.filter((r) => r.table).length;
   const noTable = ratesWithoutTable(specT);
@@ -777,7 +768,7 @@ export default function Studio() {
             <button key={p} aria-pressed={visible(p)} className={visible(p) ? "seg-on" : ""} onClick={() => togglePane(p)} title={`${PANE_NAME[p]} ${visible(p) ? "숨기기" : "보이기"}`}>{PANE_NAME[p]}</button>
           ))}
         </div>
-        <button className="btn-primary" onClick={openCalc} title="조건 오른쪽에 보험료 산출 창을 엽니다 — 그래프 · 계산 시트 · 엑셀 수식 · 파이썬 · VBA · 산출 흐름">＝ 보험료 계산</button>
+        <button className="btn-primary" onClick={openCalc} title="보험료 산출 창을 엽니다 — 왼쪽은 산출 흐름(단계마다 식 · 파이썬 코드), 오른쪽은 요약 · 그래프 · 계산 시트 · 엑셀 · 파이썬 · VBA">＝ 보험료 계산</button>
         <button className="btn-primary" onClick={() => fileInput.current?.click()} title="산출방법서(Word·PDF·한글·Markdown·LaTeX) · 조건 YAML · MethodSpec JSON · 위험률 표를 불러옵니다">불러오기</button>
         <input ref={fileInput} aria-label="열 파일" type="file" accept={`${ACCEPT},.csv,.tsv,.xlsx`} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void open(f); e.target.value = ""; }} />
         <details className="menu">
@@ -900,11 +891,6 @@ export default function Studio() {
               </section>
             )}
             {visible("cond") && right && <Splitter dir="x" value={layout.split} onChange={(v) => setLayout((l) => ({ ...l, split: v }))} />}
-            {visible("calc") && (
-              <section className="no-print flex min-h-0 min-w-0 flex-1 flex-col border-l border-border bg-white" aria-label="보험료 산출">
-                <CalcPane spec={specT} contract={calcOn} setContract={setCalcOn} onSheetWindow={() => setCalcOpen(true)} onFlowWindow={() => setFlowOpen(true)} tools={tools("calc")} />
-              </section>
-            )}
             {visible("doc") && (
               <section className="print-block flex min-h-0 min-w-0 flex-1 flex-col">
                 <div className="no-print flex items-center gap-1 border-b border-border bg-white px-2 pt-1.5">
@@ -1026,8 +1012,7 @@ export default function Studio() {
       {drag && <div className="drop-overlay">여기에 놓으면 엽니다<small>패키지(.lifepkg) · PDF · DOCX · HWP · HWPX · TEX · MD · YAML · JSON · PNG · JPG — CSV · XLSX 는 위험률 표로</small></div>}
       {toast && <div className={`toast toast-${toast.kind}`} onClick={() => setToast(null)}>{toast.text}</div>}
       {help && <Help onClose={() => setHelp(false)} fmt={fmt} />}
-      {calcOpen && <PremiumSheet spec={specT} contract={calcOn} setContract={setCalcOn} onClose={() => setCalcOpen(false)} />}
-      {flowOpen && <CalcFlow spec={specT} contract={calcOn} onClose={() => setFlowOpen(false)} />}
+      {flowOpen && <CalcFlow spec={specT} contract={calcOn} setContract={setCalcOn} onClose={() => setFlowOpen(false)} />}
       {libOpen && <RateLibraryDialog library={library} rates={s.rates} onAdd={addFromLibrary} onClose={() => setLibOpen(false)} />}
       {importOpen && <RateImportDialog rates={s.rates} onAdd={addFromImport} onClose={() => setImportOpen(false)} />}
       {processOpen && <RateProcessDialog rates={specT.rates} onAdd={addFromProcess} onClose={() => setProcessOpen(false)} />}
