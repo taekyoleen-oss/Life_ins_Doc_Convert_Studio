@@ -177,6 +177,9 @@ const ALL_ROWS: { key: string; label: string; fmt: number }[] = [
 const SAVINGS_ROWS = ["n", "m", "N*", "PVB", "P", "P^{위험}"];
 export const INPUT_NAME: Record<string, string> = { alphaS: "α_S", alphaP: "α_P", betaS: "β_S", betaG: "β_G", betaPrime: "β′", gamma: "γ", alpha: "α", beta: "β", i_std: "i_std", alphaPrime: "α′", j_pub: "j^{공시}", base_premium: "기본보험료", S_won: "보장금액" };
 /** 「조건」 장의 묶음 — 이름으로 가른다(나머지는 사업비) */
+/** 이 파일의 틀 — 한 해 한 줄의 줄 수(n)와 납입이 끝나는 줄(m)이 이 값으로 정해져 있어 엑셀에서 바꿔도 따라오지 않는다.
+ *  ponytail: 고정 틀. 엑셀에서 나이 · 기간까지 바꾸려면 줄을 최대 n 으로 만들고 자리를 INDEX(…, m+1) 로 옮겨야 한다 */
+const FRAME = new Set(["x_age", "n_term", "m_pay"]);
 const CONTRACT_NAMES = new Set(["x_age", "sum_assured", "base_premium", "k_freq", "S_won"]);
 const RATE_NAMES = new Set(["i_rate", "v_disc", "i_std"]);
 /** 「조건」 보장 표의 칸 — 단위 장 결과 칸이 가리키는 담보마다의 값 */
@@ -195,7 +198,7 @@ function condSheet(spec: MethodSpec, units: Unit[], names: XName[]): { sheet: XS
   const U = units.length, nameCol = U + 1, noteCol = U + 2;
   const notes: XSheet["notes"] = [];
   put(0, 0, { s: `보험료 산출 조건 — ${spec.meta.productName || "상품"}`, st: "title" });
-  put(1, 0, { s: "값 칸(노란 칸이 아닌 흰 칸)을 고치면 모든 장이 다시 계산됩니다. 「엑셀 이름」은 수식에서 이 칸을 부르는 이름입니다.", st: "note" });
+  put(1, 0, { s: "흰 칸(성별 · 가입금액 · 납입주기 · 이율 · 사업비 …)을 고치면 모든 장과 VBA 가 다시 계산합니다. 노란 칸은 수식이거나 이 파일의 틀(가입나이 · 보험기간 n · 납입기간 m — 한 해 한 줄의 줄 수와 납입이 끝나는 줄)이라, 바꾸려면 앱에서 그 조건으로 다시 내려받으세요. 「엑셀 이름」은 수식에서 이 칸을 부르는 이름입니다.", st: "note" });
   put(3, 0, { s: "항목", st: "head" });
   units.forEach((u, ui) => put(3, 1 + ui, { s: U > 1 ? u.unit : "값", st: "head" }));
   put(3, nameCol, { s: "엑셀 이름", st: "head" });
@@ -238,14 +241,14 @@ function condSheet(spec: MethodSpec, units: Unit[], names: XName[]): { sheet: XS
         if (shared && ui > 0) { put(r, col, { s: "〃", st: "box" }); continue; }
         if (row.key === "v_disc") put(r, col, { f: `1/(1+${cellRef(col, where.get("i_rate")! + 1)})`, fmt: 3, st: "res" });
         else if (row.key === "sex_col") put(r, col, { f: `IF(${cellRef(col, where.get("성별")! + 1)}="여",2,1)`, fmt: 1, st: "res" });
-        else put(r, col, typeof v === "number" ? { v, fmt: row.digits === 0 ? 4 : 3, st: "box" } : { s: String(v ?? ""), st: "box" });
+        else put(r, col, typeof v === "number" ? { v, fmt: row.digits === 0 ? 4 : 3, st: FRAME.has(row.key) ? "res" : "box" } : { s: String(v ?? ""), st: "box" });
       }
       if (row.name) {
         put(r, nameCol, { s: row.name, st: "name" });
         if (shared) names.push({ name: row.name, sheet: COND_SHEET, ref: `$${colLetter(1)}$${r + 1}` });
         else units.forEach((_, ui) => names.push({ name: row.name!, sheet: COND_SHEET, ref: `$${colLetter(1 + ui)}$${r + 1}`, local: 2 + ui }));
       } else put(r, nameCol, { s: "", st: "name" });
-      put(r, noteCol, { s: row.note ?? "", st: "note" });
+      put(r, noteCol, { s: FRAME.has(row.key) ? `${row.note ? `${row.note} — ` : ""}이 파일의 틀 — 바꾸려면 앱에서 다시 내려받기` : row.note ?? "", st: "note" });
       r++;
     }
   }
@@ -253,7 +256,7 @@ function condSheet(spec: MethodSpec, units: Unit[], names: XName[]): { sheet: XS
   r++;
   const all = units.flatMap((u) => u.sheets.map((s) => ({ u: u.unit, s })));
   const cols = PER_BENEFIT.filter((p) => all.some(({ s }) => s.inputs.some((it) => (it.name ?? it.label) === p.name)));
-  put(r, 0, { s: "보장 (담보마다) — 단위 장의 결과 칸이 이 값을 가리킵니다", st: "sub" });
+  put(r, 0, { s: "보장 (담보마다) — 단위 장의 결과 칸이 이 값을 가리킵니다. n · m(노란 칸)은 이 파일의 틀이라 고쳐도 계산이 따라오지 않습니다", st: "sub" });
   for (let k = 1; k < cols.length + 2; k++) put(r, k, { s: "", st: "sub" });
   r++;
   ["계약 단위", "보장", ...cols.map((p) => p.label)].forEach((h, k) => put(r, k, { s: h, st: "head" }));
@@ -265,7 +268,7 @@ function condSheet(spec: MethodSpec, units: Unit[], names: XName[]): { sheet: XS
     cols.forEach((p, k) => {
       const it = s.inputs.find((x) => (x.name ?? x.label) === p.name);
       const v = it?.value;
-      put(r, 2 + k, typeof v === "number" ? { v, fmt: p.name === "n_term" || p.name === "m_pay" ? 1 : 3, st: "box" } : { s: v === undefined ? "—" : String(v), st: "box" });
+      put(r, 2 + k, typeof v === "number" ? { v, fmt: FRAME.has(p.name) ? 1 : 3, st: FRAME.has(p.name) ? "res" : "box" } : { s: v === undefined ? "—" : String(v), st: "box" });
       if (p.key && typeof v === "number") cell.set(`${s.id}.${p.key}`, `${quote(COND_SHEET)}!$${colLetter(2 + k)}$${r + 1}`);
       if (it?.note && k === 0) notes.push({ ref: cellRef(2 + k, r + 1), text: `${s.name}\n${it.note}` });
     });

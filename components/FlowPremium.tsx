@@ -124,7 +124,10 @@ const Cell = ({ r }: { r: PointResult }) => (r.premium === undefined
 const Bad = ({ bad }: { bad: string[] }) => (bad.length ? <p className="calc-warn">읽지 못한 칸: {bad.join(", ")}</p> : null);
 
 /** 탭 3 — 성별·연령별 / 보험기간·납입기간별 보험료 */
-function GridView({ spec, contract, rep, setRep, choices }: ViewProps) {
+function GridView({ spec, contract: top, rep, setRep, choices }: ViewProps) {
+  /** 납입방법 — 이 탭에서만(기본 월납). 맨 위 산출 조건의 납입방법은 그대로 */
+  const [freq, setFreq] = useState(12);
+  const contract = useMemo(() => ({ ...top, freq }), [top, freq]);
   const [mode, setMode] = useState<"age" | "term">("age");
   const [ageText, setAgeText] = useState(() => ageDefault(choices.ages));
   const [termText, setTermText] = useState(() => choices.terms.map(termLabel).join(", "));
@@ -154,6 +157,7 @@ function GridView({ spec, contract, rep, setRep, choices }: ViewProps) {
         <label>보기 <select className="inp" aria-label="조건별 보험료 보기" value={mode} onChange={(e) => setMode(e.target.value as "age" | "term")}>
           <option value="age">성별·연령별 보험료</option><option value="term">보험기간·납입기간별 보험료</option>
         </select></label>
+        <label>납입방법 <select className="inp" aria-label="납입방법" value={freq} onChange={(e) => setFreq(Number(e.target.value))}><option value={12}>월납</option><option value={1}>연납</option></select></label>
       </div>
       {mode === "age" && byAge && (
         <>
@@ -161,7 +165,7 @@ function GridView({ spec, contract, rep, setRep, choices }: ViewProps) {
           <div className="flow-pbar"><ListInput label="가입나이" value={ageText} onCommit={setAgeText} hint="쉼표로 — 20, 30, 40 · 20~60 은 한 살씩 (Enter 또는 칸을 떠나면 반영)" /></div>
           <Bad bad={byAge.bad} />
           {byAge.rows.length > 0 && (
-            <LineChart title="가입나이별 보험료 합계 (원)" label="성별·연령별 보험료 그래프" xs={byAge.rows.map((r) => String(r.age))} tip={(i) => `${byAge.rows[i].age}세 · ${termLabel(rep.term)} · ${payLabel(rep.pay)}`}
+            <LineChart title="가입나이별 보험료 합계 (원)" label="성별·연령별 보험료 그래프" xs={byAge.rows.map((r) => String(r.age))} tip={(i) => `${byAge.rows[i].age}세 · ${termLabel(rep.term)} · ${payLabel(rep.pay)} · ${freq === 1 ? "연납" : "월납"}`}
               dots={byAge.rows.length <= 30} series={(["M", "F"] as Sex[]).map((s) => ({ name: SEX_NAME[s], color: SEX_COLOR[s], values: byAge.rows.map((r) => r[s].premium ?? null) }))} />
           )}
           <div className="flow-grid thin-scroll">
@@ -194,7 +198,7 @@ function GridView({ spec, contract, rep, setRep, choices }: ViewProps) {
           </div>
         </>
       )}
-      <p className="fld-hint">값은 그 조건의 담보 보험료 합(원)과 10만원당(담보 합)입니다. 가입 조건 표에 없는 조합 · 계산 오류는 「—」 — 칸에 마우스를 올리면 까닭이 나옵니다. 납입방법 · 가입금액은 맨 위 산출 조건 그대로입니다.</p>
+      <p className="fld-hint">값은 그 조건의 담보 보험료 합(원)과 10만원당(담보 합)입니다. 가입 조건 표에 없는 조합 · 계산 오류는 「—」 — 칸에 마우스를 올리면 까닭이 나옵니다. 가입금액은 맨 위 산출 조건 그대로입니다.</p>
     </div>
   );
 }

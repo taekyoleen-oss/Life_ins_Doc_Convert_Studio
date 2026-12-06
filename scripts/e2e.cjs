@@ -393,6 +393,15 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await p.mouse.move(svgBox.x + svgBox.width / 2, svgBox.y + svgBox.height / 2);
   await p.waitForTimeout(200);
   ok("조건별 보험료 그래프: 마우스를 올리면 툴팁", (await p.locator(`${GRID} .calc-tip`).count()) === 1);
+  const PAYM = `${GRID} select[aria-label='납입방법']`;
+  const firstCell = () => p.textContent(`${GRID} .flow-cond tbody tr:first-child td:nth-child(2)`);
+  const payDefault = await p.inputValue(PAYM), monthCell = await firstCell();
+  await p.selectOption(PAYM, "1");
+  await p.waitForTimeout(300);
+  const yearCell = await firstCell();
+  const wonOf = (t) => Number((t || "").split("원")[0].replace(/\D/g, ""));
+  ok("조건별 보험료 — 납입방법 콤보(월납 기본 · 연납): 연납으로 바꾸면 보험료가 월납보다 크다", payDefault === "12" && wonOf(yearCell) > wonOf(monthCell) * 10, `${monthCell} → ${yearCell}`);
+  await p.selectOption(PAYM, "12");
   await p.selectOption(`${GRID} select[aria-label='조건별 보험료 보기']`, "term");
   await p.fill(`${GRID} input[aria-label='납입기간']`, "10, 25");
   await p.press(`${GRID} input[aria-label='납입기간']`, "Enter");
