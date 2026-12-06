@@ -33,8 +33,8 @@ export function loadPyodide(): Promise<Pyodide> {
 
 type Run = { state: "idle" | "running" | "done" | "error"; out: string };
 
-/** 보험료 산출 창(산출 흐름)의 [파이썬] 탭 */
-export default function PythonPanel({ spec, contract }: { spec: MethodSpec; contract: CalcContract }) {
+/** 보험료 산출 창(산출 흐름)의 [파이썬] 탭 — focus(모듈 id)를 주면 그 단계의 셀을 펼치고 그 자리로 */
+export default function PythonPanel({ spec, contract, focus }: { spec: MethodSpec; contract: CalcContract; focus?: string }) {
   const cells = useMemo(() => calcPython(spec, contract), [spec, contract]);
   const [runs, setRuns] = useState<Run[]>(() => cells.map(() => ({ state: "idle", out: "" })));
   const [status, setStatus] = useState<string>("");
@@ -90,17 +90,19 @@ export default function PythonPanel({ spec, contract }: { spec: MethodSpec; cont
         </header>
         <p className="fld-hint">계약: {contract.sex === "F" ? "여" : "남"} {contract.age}세 · {yearTerm(spec, contract.payYears) ?? contract.payYears}년납 · k={contract.freq} · 가입금액 {(contract.sumAssured ?? 1e8).toLocaleString("ko-KR")}원 — 값은 계약·기초율·위험률뿐이고 나머지는 식입니다. {done}/{cells.length} 셀 실행됨.{status && <b className="ml-2 text-amber-700">{status}</b>}</p>
         <div className="py-cells thin-scroll">
-          {cells.map((c, i) => <Cell key={i} i={i} cell={c} run={runs[i]} onRun={() => runCell(i)} />)}
+          {cells.map((c, i) => <Cell key={i} i={i} cell={c} run={runs[i]} onRun={() => runCell(i)} focus={!!focus && c.module === focus} />)}
         </div>
       </>
   );
   return <div className="calc-inline">{body}</div>;
 }
 
-function Cell({ i, cell, run, onRun }: { i: number; cell: PyCell; run: Run; onRun: () => void }) {
-  const [open, setOpen] = useState(i < 3);
+function Cell({ i, cell, run, onRun, focus }: { i: number; cell: PyCell; run: Run; onRun: () => void; focus: boolean }) {
+  const [open, setOpen] = useState(i < 3 || focus);
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { if (focus) { setOpen(true); ref.current?.scrollIntoView({ block: "start" }); } }, [focus]);
   return (
-    <section className={`py-cell py-${run.state}`}>
+    <section ref={ref} data-module={cell.module} className={`py-cell py-${run.state}${focus ? " code-focus" : ""}`}>
       <div className="py-cell-head">
         <button type="button" className="py-run" onClick={onRun} title="이 셀까지 실행 (앞 셀이 아직이면 앞부터)">{run.state === "running" ? "…" : "▶"}</button>
         <span className="py-no">[{i + 1}]</span>

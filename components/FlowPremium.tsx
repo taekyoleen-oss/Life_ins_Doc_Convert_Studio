@@ -49,20 +49,33 @@ function PointBar({ rep, setRep, choices, show }: { rep: Point; setRep: (p: Poin
 
 /** 탭 2 — 대표 계약 한 점의 보장(담보)별 기수 · 보험료 */
 function RepView({ spec, contract, rep, setRep, choices }: ViewProps) {
-  const r = useMemo(() => { const inp = pointInput(spec, contract, rep); return { calc: calcSheets(inp.spec, inp.contract), why: checkPoint(spec, rep) }; }, [spec, contract, rep]);
-  const units = sheetsByUnit(r.calc);
-  const many = units.length > 1;
-  const sc = (s: (typeof r.calc.sheets)[number], sym: string) => s.scalars.find((x) => x.sym === sym)?.value;
-  const at0 = (s: (typeof r.calc.sheets)[number], sym: string) => s.cols.find((c) => c.sym === sym)?.values[0];
+  /** 남 · 여를 함께 — 성별 칸은 없다 */
+  const both = useMemo(() => (["M", "F"] as Sex[]).map((sex) => { const p = { ...rep, sex }; const inp = pointInput(spec, contract, p); return { sex, calc: calcSheets(inp.spec, inp.contract), why: checkPoint(spec, p) }; }), [spec, contract, rep]);
+  const why = both.find((r) => r.why)?.why;
+  const missing = both[0].calc.missingRates;
   return (
     <div className="flow-prem" aria-label="대표연령 보험료">
-      <h3 className="flow-title">대표연령 보험료</h3>
-      <p className="flow-desc">대표 계약 한 점으로 보장마다 기수와 보험료를 봅니다. 여기서 바꾼 값은 이 탭에서만 쓰고 맨 위 산출 조건은 그대로입니다.</p>
-      <PointBar rep={rep} setRep={setRep} choices={choices} show={["sex", "age", "term", "pay"]} />
-      {r.why && <p className="calc-warn">가입 조건 밖 — {r.why} (값은 그대로 계산했습니다)</p>}
-      {r.calc.missingRates.length > 0 && <p className="calc-warn">값 표가 없는 위험률: {r.calc.missingRates.join(", ")} — 0 으로 계산했습니다</p>}
+      <h3 className="flow-title">대표연령 보험료 <small>남 · 여</small></h3>
+      <p className="flow-desc">대표 계약 한 점으로 보장마다 기수와 보험료를 남 · 여 따로 봅니다. 여기서 바꾼 값은 이 탭에서만 쓰고 맨 위 산출 조건은 그대로입니다.</p>
+      <PointBar rep={rep} setRep={setRep} choices={choices} show={["age", "term", "pay"]} />
+      {why && <p className="calc-warn">가입 조건 밖 — {why} (값은 그대로 계산했습니다)</p>}
+      {missing.length > 0 && <p className="calc-warn">값 표가 없는 위험률: {missing.join(", ")} — 0 으로 계산했습니다</p>}
+      {both.map((r) => <RepTable key={r.sex} sex={r.sex} calc={r.calc} />)}
+      <p className="fld-hint">Dₓ 유지자수의 현가 · N* 연납 환산 납입기수 · Mₓ · PVB 보험금 현가의 합(Sum x) · P 순보험료 · G 영업보험료(보장금액 1원당) · 10만원당 = round(G × 100,000) · 보험료 = 10만원당 × 보장금액 ÷ 10만(10원 미만 버림)</p>
+    </div>
+  );
+}
+
+function RepTable({ sex, calc }: { sex: Sex; calc: ReturnType<typeof calcSheets> }) {
+  const units = sheetsByUnit(calc);
+  const many = units.length > 1;
+  const sc = (s: (typeof calc.sheets)[number], sym: string) => s.scalars.find((x) => x.sym === sym)?.value;
+  const at0 = (s: (typeof calc.sheets)[number], sym: string) => s.cols.find((c) => c.sym === sym)?.values[0];
+  return (
+    <section data-sex={sex}>
+      <h4 style={{ color: SEX_COLOR[sex] }}>{SEX_NAME[sex]} <small>보험료 {won(calc.premium)} · 10만원당 {calc.per100k.toLocaleString("ko-KR")}</small></h4>
       <div className="flow-grid thin-scroll">
-        <table className="calc-table flow-rep">
+        <table className="calc-table flow-rep" aria-label={`대표연령 보험료 ${SEX_NAME[sex]}`}>
           <thead><tr>
             {many && <th>계약 단위</th>}<th>보장</th><th title="보험기간(년)">n</th><th title="납입기간(년)">m</th>
             <th title="유지자수의 현가 — 가입 시점">D<sub>x</sub></th><th title="연납 환산 납입기수 (N_x 를 납입방법으로 고친 것)">N*</th>
@@ -78,12 +91,11 @@ function RepView({ spec, contract, rep, setRep, choices }: ViewProps) {
                 <td className="num">{s.error ? "—" : s.per100k.toLocaleString("ko-KR")}</td><td className="num">{s.error ? "—" : won(s.premium)}</td>
               </tr>
             )))}
-            <tr className="flow-sumrow"><td className="txt" colSpan={many ? 10 : 9}>합계</td><td className="num">{r.calc.per100k.toLocaleString("ko-KR")}</td><td className="num">{won(r.calc.premium)}</td></tr>
+            <tr className="flow-sumrow"><td className="txt" colSpan={many ? 10 : 9}>합계</td><td className="num">{calc.per100k.toLocaleString("ko-KR")}</td><td className="num">{won(calc.premium)}</td></tr>
           </tbody>
         </table>
       </div>
-      <p className="fld-hint">Dₓ 유지자수의 현가 · N* 연납 환산 납입기수 · Mₓ · PVB 보험금 현가의 합(Sum x) · P 순보험료 · G 영업보험료(보장금액 1원당) · 10만원당 = round(G × 100,000) · 보험료 = 10만원당 × 보장금액 ÷ 10만(10원 미만 버림)</p>
-    </div>
+    </section>
   );
 }
 
