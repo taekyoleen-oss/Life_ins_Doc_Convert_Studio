@@ -272,7 +272,10 @@ function condSheet(spec: MethodSpec, units: Unit[], names: XName[]): { sheet: XS
     r++;
   }
   put(r + 1, 0, { s: "위험률 값은 「위험률」 장, 한 해 한 줄의 계산은 계약 단위 장(주계약 · 특약)에 있습니다.", st: "note" });
-  return { sheet: { name: COND_SHEET, rows: rows.map((x) => x ?? []), widths: [34, ...units.map(() => 16), 16, 48], tab: "4A90C2", notes }, cell };
+  // 보장 표가 비고 열 너머까지 뻗으면 그 열도 숫자가 들어갈 만큼(기본 너비면 ####### 로 보인다)
+  const widths = [34, ...units.map(() => 16), 16, 48];
+  for (let k = 2; k < 2 + cols.length; k++) widths[k] = Math.max(widths[k] ?? 0, 16);
+  return { sheet: { name: COND_SHEET, rows: rows.map((x) => x ?? []), widths, tab: "4A90C2", notes }, cell };
 }
 
 /** 「위험률」 장 — 산출방법서의 위험률(값 표가 있는 것)을 연령 × 남·여로. 열쇠 줄은 `<id> 남` · `<id> 여` (VBA 가 이 줄로 찾는다) */
