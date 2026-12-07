@@ -32,7 +32,7 @@ export function virtualizeSources(yaml: string): string {
 
 /**
  * 기본 위험률 모음 — 필요할 때 골라 위험률 표 창에 넣는 위험률.
- *  - 공개 기본 위험률(lib/base-rates.ts — 자유설계보험의 공개 표): 어디서나
+ *  - 공개 기본 위험률(lib/base-rates.ts — 공개 표): 어디서나
  *  - 사내 위험률 모음(public/rate-library.json ← private/, 외부 반출 금지): 이 PC 에서 scripts/import-rate-library.py 를 돌렸을 때만
  * 같은 이름·회사의 남·여 두 열은 한 항목으로 묶는다(표에 넣으면 남·여 열 둘).
  */
@@ -57,7 +57,7 @@ export function baseLibraryRates(): LibRate[] {
   const rows = parseDelimited(BASE_RATES_CSV), head = rows[0];
   return head.slice(1).map((h, j) => {
     const name = baseName(h);
-    return { id: `base:${h}`, group: "공개", category: "공개 기본 위험률", name, sex: sexOf(h), company: "공개 표(자유설계보험)", basis: BASE_RATES_SOURCE[name],
+    return { id: `base:${h}`, group: "공개", category: "공개 기본 위험률", name, sex: sexOf(h), company: "공개 표", basis: BASE_RATES_SOURCE[name],
       ages: rows.slice(1).map((r) => Number(r[0])), values: rows.slice(1).map((r) => cellNum(r[j + 1] ?? "") ?? 0) };
   });
 }

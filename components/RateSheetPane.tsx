@@ -38,7 +38,7 @@ const NONE: ColMap[] = [];
 
 /**
  * 위험률 표 — 붙여넣기·CSV·XLSX 를 올리면 첫 행을 열 이름으로 읽고, 열마다 조건(연령 · 위험률 · 성별)에 잇는다.
- * 이은 열은 RateRef.table 이 되어 산출방법서 위험률 표와 MethodSpec JSON(자유설계보험 입력)에 실린다.
+ * 이은 열은 RateRef.table 이 되어 산출방법서 위험률 표와 MethodSpec JSON 에 실린다.
  */
 export default function RateSheetPane({ state, onMap, onText, onFile, onClear, rates, noTable, onNewRates, onEmptyColumns, onCell, onHead, onRole, onLibrary, libraryCount, highlight, onPick, tools }: Props) {
   const file = useRef<HTMLInputElement | null>(null);

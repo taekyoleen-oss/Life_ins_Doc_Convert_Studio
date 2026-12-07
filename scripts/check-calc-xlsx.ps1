@@ -1,7 +1,7 @@
 ﻿# 앱이 내는 "엑셀로 내려받기 (수식 포함)" 파일을 엑셀로 다시 계산해 앱 값과 같은지 확인한다.
 #   XLSX_UPDATE=1 node node_modules/vitest/vitest.mjs run tests/calc-xlsx.test.ts   → samples/09_종신보험(암진단포함)_보험료계산.xlsx
 #   powershell -ExecutionPolicy Bypass -File scripts/check-calc-xlsx.ps1
-# 확인: 담보별 10만원당(261 · 163) · 담보 보험료 · 합계(424 · 342,500) · 연도별 10만원당 책임준비금 = samples/09_…_계산결과.json (자유설계보험 엔진)
+# 확인: 담보별 10만원당(261 · 163) · 담보 보험료 · 합계(424 · 342,500) · 연도별 10만원당 책임준비금 = samples/09_…_계산결과.json — 검산 기준값(고정)
 param([string]$Path = "samples/09_종신보험(암진단포함)_보험료계산.xlsx", [string]$Want = "samples/09_종신보험(암진단포함)_계산결과.json")
 $ErrorActionPreference = "Stop"
 $full = (Resolve-Path -LiteralPath $Path).Path
@@ -53,7 +53,7 @@ try {
   $wantTot100 = ($expect.coverages | Measure-Object -Property gross100k -Sum).Sum
   if ($tot100 -ne $wantTot100 -or $totPrem -ne $expect.monthlyGross) { $ok = $false }
   Write-Output ("합계: 10만원당 엑셀 {0} / 앱 {1} · 보험료 엑셀 {2} / 앱 {3}" -f $tot100, $wantTot100, $totPrem, $expect.monthlyGross)
-  Write-Output ($(if ($ok) { "RESULT OK — 엑셀 수식 결과 = 앱 계산 = 자유설계보험 엔진" } else { "RESULT DIFF — 차이가 있습니다" }))
+  Write-Output ($(if ($ok) { "RESULT OK — 엑셀 수식 결과 = 앱 계산 = 검산 기준값" } else { "RESULT DIFF — 차이가 있습니다" }))
 } finally {
   if ($wb) { $wb.Close($false) }
   $xl.Quit()

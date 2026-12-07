@@ -1,8 +1,8 @@
 import { parseDocument } from "yaml";
 
 /**
- * 조건 샘플. 사용자가 고쳐 쓰는 견본이라 YAML 글 그대로 둔다(주석이 작성법 안내다).
- * 값은 flexible_insurance 설계기 레시피와 같다 — 두 앱의 산출방법서를 맞대어 볼 수 있게.
+ * 조건 샘플. 사용자가 고쳐 쓰는 견본이라 YAML 글 그대로 둔다
+ * (주석이 작성법 안내다).
  */
 
 const EXPENSES = `expenses:           # 기호: α_S α_P β_S β_G β′ γ (산출방법서형) 또는 α β γ
@@ -13,7 +13,7 @@ const EXPENSES = `expenses:           # 기호: α_S α_P β_S β_G β′ γ (�
   - { group: 계약관리비용, symbol: β′, basis: 매년 보험가입금액, rate: 1/1000, phase: 납입후 }
   - { group: 수금비용, symbol: γ, basis: 영업보험료, rate: 2.5% }`;
 
-/** 입력 화면의 [산출방법서형 6줄 넣기] — 자유설계보험 사업비(α_S·α_P·β_S·β_G·β′·γ)와 같은 기호 */
+/** 입력 화면의 [산출방법서형 6줄 넣기] — 사업비 기호 α_S·α_P·β_S·β_G·β′·γ */
 export const EXPENSE_PRESET = (parseDocument(EXPENSES).toJS() as { expenses: Record<string, unknown>[] }).expenses;
 
 const NOTES = `surrender:
@@ -35,7 +35,7 @@ const QD = (durs: number) => `  - { id: qd, name: 주요암 발생후 사망률,
 
 export interface Sample { id: string; label: string; hint: string; yaml: string }
 
-/** 검산 기준 상품 — samples/09 · 자유설계보험 default-product 시험이 이 상품으로 두 앱을 맞대어 본다(첫 화면은 START_SAMPLE_ID) */
+/** 검산 기준 상품 — samples/09 와 시험이 이 상품으로 맞대어 본다(첫 화면은 START_SAMPLE_ID) */
 export const DEFAULT_SAMPLE_ID = "wholeCancer";
 
 export const SAMPLES: Sample[] = [
@@ -45,7 +45,7 @@ export const SAMPLES: Sample[] = [
 meta:
   productName: 종신보험
   kind: 표준형(완전 환급)
-product:              # 가입 조건 — 산출방법서에 싣는 판매 범위(정보). 계산할 계약 한 점은 자유설계보험 M02 계약정보에서 정한다
+product:              # 가입 조건 — 산출방법서에 싣는 판매 범위(정보). 계산할 계약 한 점은 맨 위 [산출 조건]에서 고른다
   category: 생명보험 / 종신
   types: [표준형(완전 환급)]
   terms:              # 보험기간 · 보험료 납입기간 · 가입나이 (사업방법서 표와 같은 모양)
@@ -88,7 +88,7 @@ ${NOTES}
 meta:
   productName: 종신보험(암진단 포함)
   kind: 표준형(완전 환급)
-product:              # 가입 조건 — 산출방법서에 싣는 판매 범위(정보). 계산할 계약 한 점은 자유설계보험 M02 계약정보에서 정한다
+product:              # 가입 조건 — 산출방법서에 싣는 판매 범위(정보). 계산할 계약 한 점은 맨 위 [산출 조건]에서 고른다
   category: 생명보험 / 종신
   types: [표준형(완전 환급)]
   terms:              # 보험기간 · 보험료 납입기간 · 가입나이 (사업방법서 표와 같은 모양)

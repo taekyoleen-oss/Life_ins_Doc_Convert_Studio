@@ -1,5 +1,5 @@
 import type { DocTable, ExtractedDoc } from "./extract";
-import { comboLabel, comboModels, compactCombos, compactSurvivors, crowdLabel, eventRate, generateFormulas, isAutoKeepLabel, keepLabel, legacyRateSymbols, rateSymbols, syncFromSurvivors } from "./formulas";
+import { comboLabel, comboModels, compactCombos, compactSurvivors, crowdLabel, eventRate, generateFormulas, isAutoKeepLabel, keepLabel, legacyRateSymbols, lowNote, rateSymbols, syncFromSurvivors } from "./formulas";
 import { FORMULA_MARK, NOTE_MARK } from "./render";
 import { coverFields, emptySpec, hasProduct, RATE_ROLE_LABEL, validateSpec, type BenefitSpec, type Confidence, type EntryRow, type Evidence, type ExpenseItem, type ExtraSection, type FormulaSpec, type MethodSpec, type ParseResult, type ProductInfo, type RateRef, type RateRole, type SurvivorSpec } from "./spec";
 
@@ -740,7 +740,10 @@ function readStandard(paragraphs: string[], spec: MethodSpec, evidence: Evidence
   //  v7 → v8: 생존자 → 유지자(식은 표가 대신한다), 보험료 절의 ※ 덧붙임을 줄였다 — v7 의 생존자 식은 건너뛰고 식 줄만 견준다
   const v7 = /v7\s*$/.test(format);
   const OLD_AUTO = /^(유지자수 — |납입자수 — |보험금의 현가 — |(납입자수의 현가와 누계 \(D′ · N′\)|유지자수의 현가와 누계 \(D · N\)|연납 환산 납입기수 \(N\*\)|해지자의 현가 \([HW]\)))/;
+  // 저해지형 식의 ※ 덧붙임 끝 문장을 고치기 전에 낸 문서 — 옛 끝 문장만 지금 글로 읽는다(다른 곳을 고친 주석은 그대로 고친 주석이다)
+  // 조건 파일(YAML · JSON)의 formulas[].note 에 적힌 옛 끝 문장도 같은 함수로 읽는다(formulas.ts lowNote ← yaml.ts toSpec)
   spec.formulas = read.filter((f) => {
+    if (f.note) f.note = lowNote(f.note);
     if (v1 && V1_AUTO.test(f.label)) return false;
     if (v2 && V2_AUTO.test(f.label)) return false;
     if (v4 && V4_AUTO.test(f.label)) return false;

@@ -7,7 +7,7 @@ import type { MethodSpec, RateRef, RateRole, Sex } from "./methoddoc/spec";
  * 열마다 조건(연령 · 위험률 rates[].id · 성별)에 잇는다.
  *
  * 표 자체는 조건 파일(YAML)에 싣지 않는다(길다). 이어 둔 열을 MethodSpec 의 RateRef.table 로 붙여
- * 산출방법서·JSON 에 넘긴다 — 자유설계보험(flexible_insurance)의 위험률 시트(A열 연령 + 위험률 열)가 이 표를 그대로 받는다.
+ * 산출방법서·JSON 에 넘긴다.
  * 남·여 열이 따로 있으면 두 벌 다 싣는다(RateRef.tables) — 계산하는 앱이 피보험자 성별로 고른다.
  */
 
@@ -326,7 +326,7 @@ export function linkNote(st: SheetState | null, withTables: MethodSpec, rateId: 
 
 /**
  * MethodSpec 의 위험률 표(RateRef.tables · table) → 위험률 표 창. attachTables 의 반대 —
- * 자유설계보험 등이 낸 JSON 을 열 때 표를 잃지 않게 한다(조건 파일에는 표가 실리지 않으므로).
+ * MethodSpec JSON 을 열 때 표를 잃지 않게 한다(조건 파일에는 표가 실리지 않으므로).
  */
 export function sheetFromSpec(spec: MethodSpec, name: string): SheetState | null {
   const g = rateGrid(spec);

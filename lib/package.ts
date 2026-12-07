@@ -14,7 +14,7 @@ import { parseDelimited, sanitizeSheet, type ColMap, type SheetState } from "./s
  *   package.json      무엇이 들었는지 (양식 · 이름 · 저장 시각 · 위험률 표의 열 연결)
  *   조건.yaml         조건 파일 그대로(주석 포함) — 다시 열 때 이것을 쓴다
  *   위험률표.csv       위험률 표(있을 때만) — Excel 로 바로 열린다
- *   MethodSpec.json   다른 앱(자유설계보험) 입력 — 위험률 표 포함
+ *   MethodSpec.json   MethodSpec JSON — 위험률 표 포함
  *   산출방법서.md · 산출방법서.docx   조건에서 만든 산출방법서(사람이 읽는 용 — 열 때는 쓰지 않는다).
  *                     설정이 한글 중심이면 .docx 대신 산출방법서.hwpx
  * 한 부분이 없어도(위험률 표가 없는 조건 등) 패키지가 된다 — 든 것만 되살린다.

@@ -18,7 +18,7 @@ import FormulaPalette from "./FormulaPalette";
 
 /**
  * 조건 입력 화면 — YAML 을 몰라도 칸을 채워 조건을 만든다.
- * 자유설계보험(flexible_insurance) 빌더의 단계 카드와 같은 모양·코드(M01 상품 기본정보 … M06 사업비)다.
+ * 카드마다 단계 코드(M01 상품 기본정보 … M06 사업비)가 있다.
  *
  * 따로 상태를 두지 않는다: 칸은 조건 파일(YAML)에서 읽고, 고치면 editYaml 로 그 칸만 파일에 쓴다.
  * 그래서 YAML 탭과 늘 같고, 사용자가 적은 주석·순서가 남는다. 칸의 경로(pathKey)는 산출방법서 블록 경로와 같아
@@ -93,7 +93,7 @@ const MATURITY: [number, string][] = [[0.1, "0.1배"], [0.2, "0.2배"], [0.3, "0
 /** 시산의 보험가입금액 후보 */
 const SUM_ASSURED: [number, string][] = [[1e7, "1천만원"], [3e7, "3천만원"], [5e7, "5천만원"], [1e8, "1억원"], [2e8, "2억원"], [3e8, "3억원"], [5e8, "5억원"]];
 interface RateItem { id: string; name: string; role: RateRole }
-/** 자유설계보험 autoExitCols 와 같은 규칙: 사망 위험률 전부 + (진단형이면 그 급부 위험률) */
+/** 탈퇴 위험률의 기본값: 사망 위험률 전부 + (진단형이면 그 급부 위험률) */
 const autoExit = (rates: RateItem[], role: string, rateId?: string) => {
   const d = rates.filter((r) => r.role === "death").map((r) => r.id);
   const ev = rates.find((r) => r.id === rateId);

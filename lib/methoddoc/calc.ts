@@ -507,7 +507,7 @@ function prepare(spec: MethodSpec, m: BenefitModel, contract: CalcContract, form
   }
   if (m.survivor.lapseRate !== undefined) known.w = Array.from({ length: n + 1 }, (_, t) => (t < pay ? m.survivor.lapseRate! : 0));
   const low = m.survivor.lapseRate !== undefined && spec.basis.lowRatio !== undefined;
-  // 저해지형의 해지급부 현가 CSV 는 표준형 환급금과 맞물려 되풀이 계산이라 이 앱은 0 으로 둔다(표준형 보험료·준비금) — 그 값은 자유설계보험이 낸다
+  // 저해지형의 해지급부 현가 CSV 는 표준형 환급금과 맞물려 되풀이 계산이라 이 앱은 0 으로 둔다(표준형 보험료·준비금)
   if (low) known.CSV = new Array(n + 1).fill(0);
   const meth = isMethodExpenses(spec);
   const i = spec.basis.interest ?? 0;
@@ -612,7 +612,7 @@ function premiumOf(mo: Model, amount: number) {
 /**
  * 산출방법서의 식으로 담보마다 보험료를 낸다 — 조건(위험률·금액·기간)과 식을 함께 쓴다.
  * 쓰는 식은 withFormulas 를 거친 것이라 **사용자가 고친 식이 그대로 계산에 반영된다.**
- * 담보 하나를 독립된 소형 상품으로 본다(자유설계보험 computePlan 과 같은 규칙):
+ * 담보 하나를 독립된 소형 상품으로 본다:
  * 보장기간 n = min(계약 보험기간, 만기 나이 − 가입나이) — 100세 만기면 99세까지(종신은 표 끝 나이의 해까지, coverYears), 납입기간 m = min(납입기간, n).
  * 보장금액 = 가입금액 × 배수는 맨 뒤(담보 보험료)에서만 곱한다 — 그 앞은 모두 1원당이다.
  */

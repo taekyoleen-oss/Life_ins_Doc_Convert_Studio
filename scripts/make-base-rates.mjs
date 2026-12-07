@@ -1,13 +1,13 @@
 // lib/base-rates.ts — 앱에 든 공개 기본 위험률 표(연령 0~110세, 남·여). 첫 화면·[샘플] 이 조건 + 위험률 표 한 세트로 열리게.
-// 앞의 일곱 열은 자유설계보험(../flexible_insurance/lib/engine/data)의 공개 표 그대로다 — 두 앱이 같은 값으로 계산한다(생활비암보험 열은 여기서 만든 가상 값).
+// 앞의 일곱 열은 scripts/data/base-rates-src.json(가상 값)에서 만든다(생활비암보험 열은 여기서 만든 가상 값).
 // 사내 위험률 모음(외부 반출 금지)은 여기에 넣지 않는다 — scripts/import-rate-library.py 가 이 PC 의 private/ 에만 둔다.
 // 열: 사망률 · 80% 이상 장해율 · 암발생률 · 뇌출혈 발생률 · 급성심근경색증 발생률 · 암입원율(1일 기준 암입원율 × 365 — 연간 입원일수) · 암수술률(암발생률 × 0.8, 가상) · 생활비암보험의 50% 이상 장해율 · 암 종류별 발생비율(유방암·남녀생식기암 · 여성유방암·전립선암 · 갑상선암 · 기타피부암 · 대장점막내암) · 주요암 발생후 사망률(경과 0~19년 — 19년이 종국) — 생활비암보험·리필종신보험 열은 모두 가상
 //   node scripts/make-base-rates.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 
-const data = (f) => JSON.parse(readFileSync(new URL(`../../flexible_insurance/lib/engine/data/${f}`, import.meta.url), "utf8"));
-const kli7 = data("rates-kli7.json"), dis80 = data("rates-dis80.json"), cancer = data("rates-cancer.json"), ci = data("rates-ci.json"), hosp = data("rates-cancer-hosp.json");
-const at = (a, i) => a[i] ?? a[a.length - 1] ?? 0;                       // 표 끝 뒤 나이는 마지막 값 (자유설계보험과 같다)
+const src = JSON.parse(readFileSync(new URL("./data/base-rates-src.json", import.meta.url), "utf8"));
+const { q: mort, dis80, cancer, stroke, ami, hosp } = src;
+const at = (a, i) => a[i] ?? a[a.length - 1] ?? 0;                       // 표 끝 뒤 나이는 마지막 값
 const r10 = (x) => Math.round(x * 1e10) / 1e10;
 const sig = (z) => 1 / (1 + Math.exp(-z)), bell = (a, mid, w) => Math.exp(-(((a - mid) / w) ** 2));
 const QD_BASE = [0.2, 0.13, 0.09, 0.065, 0.048, 0.036, 0.028, 0.022, 0.018];
@@ -15,19 +15,19 @@ const QD_BASE = [0.2, 0.13, 0.09, 0.065, 0.048, 0.036, 0.028, 0.022, 0.018];
 const QD_TAIL = [0.016, 0.014, 0.013, 0.012, 0.011, 0.01, 0.0095, 0.009, 0.0085, 0.008, 0.0075];
 const QD_ALL = [...QD_BASE, ...QD_TAIL];
 // 일반 사망률 — 표가 1 에 닿은 뒤(뒤에 0 이 붙어 있다)는 1
-const qEnd = (s, a) => { const q = kli7[s].q, e = q.indexOf(1); return e >= 0 && a >= e ? 1 : at(q, a); };
+const qEnd = (s, a) => { const q = mort[s], e = q.indexOf(1); return e >= 0 && a >= e ? 1 : at(q, a); };
 const ages = Array.from({ length: 111 }, (_, i) => i);
 const cols = [];
 for (const [name, f] of [
-  ["사망률", (s, a) => at(kli7[s].q, a)],
+  ["사망률", (s, a) => at(mort[s], a)],
   ["80% 이상 장해율", (s, a) => at(dis80[s], a)],
-  ["암발생률", (s, a) => at(cancer[s].q, a)],
-  ["뇌출혈 발생률", (s, a) => at(ci.stroke[s], a)],
-  ["급성심근경색증 발생률", (s, a) => at(ci.ami[s], a)],
-  // 일당형 — 1일 기준 암입원율 × 365 = 한 해 기대 입원일수 (자유설계보험 암입원특약과 같다)
+  ["암발생률", (s, a) => at(cancer[s], a)],
+  ["뇌출혈 발생률", (s, a) => at(stroke[s], a)],
+  ["급성심근경색증 발생률", (s, a) => at(ami[s], a)],
+  // 일당형 — 1일 기준 암입원율 × 365 = 한 해 기대 입원일수
   ["암입원율", (s, a) => at(hosp[s], a) * 365],
-  // 수술률은 공개 표가 없다 — 자유설계보험 암수술특약처럼 암발생률 × 0.8 (가상)
-  ["암수술률", (s, a) => at(cancer[s].q, a) * 0.8],
+  // 수술률은 공개 표가 없다 — 암발생률 × 0.8 (가상)
+  ["암수술률", (s, a) => at(cancer[s], a) * 0.8],
   // 생활비암보험 — 암 종류별 발생비율(암 발생 가운데 그 암의 몫)과 주요암 발생후 사망률은 공개 표가 없다.
   // 나이에 따라 부드럽게 움직이는 **지어낸 값**이다(어느 회사의 표도 본뜨지 않았다)
   ["50% 이상 장해율", (s, a) => at(dis80[s], a) * 1.8],
@@ -61,7 +61,7 @@ const sources = {
   "대장점막내암 발생비율": "경험생명표(가상) 대장점막내암 발생비율 (암 발생 가운데 그 암의 몫)",
   ...Object.fromEntries(QD_ALL.map((_, r) => [`주요암 발생후 사망률 경과${r}년`, `경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 ${r}년째 (진단 나이별)`])),
 };
-writeFileSync(new URL("../lib/base-rates.ts", import.meta.url), `/** 생성 파일 — scripts/make-base-rates.mjs. 자유설계보험의 공개 위험률 표(0~110세, 남·여). 사내 위험률은 넣지 않는다 */
+writeFileSync(new URL("../lib/base-rates.ts", import.meta.url), `/** 생성 파일 — scripts/make-base-rates.mjs. 공개 기본 위험률 표(가상 값, 0~110세, 남·여). 사내 위험률은 넣지 않는다 */
 export const BASE_RATES_CSV = ${JSON.stringify(lines.join("\n"))};
 /** 열 이름(성별 뺀) → 근거 */
 export const BASE_RATES_SOURCE: Record<string, string> = ${JSON.stringify(sources, null, 2)};

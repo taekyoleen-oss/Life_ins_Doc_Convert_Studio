@@ -269,7 +269,7 @@ export default function Studio() {
 
   const deferred = useDebounced(yaml, 200);
   const parsed = useMemo(() => yamlToSpec(deferred), [deferred]);
-  // 위험률 표에서 이은 열을 RateRef.table 로 — 산출방법서·JSON(자유설계보험 입력)에 실린다
+  // 위험률 표에서 이은 열을 RateRef.table 로 — 산출방법서·JSON 에 실린다
   const specT = useMemo(() => attachTables(parsed.spec, sheet), [parsed, sheet]);
   const sections = useMemo(() => renderMethodDoc(withFormulas(specT)), [specT]);
   const title = `${parsed.spec.meta.productName || "상품"} 보험료 및 책임준비금 산출방법서`;
@@ -461,7 +461,7 @@ export default function Studio() {
    */
   /**
    * 기본 위험률 모음에서 고른 것 → 위험률 표 창의 남·여 열. 고른 조건 위험률에 잇고(그 위험률에 이어 있던 열은 풀린다),
-   * "새 위험률" 이면 M04 에 더해 잇는다 — 산출방법서 별첨·JSON(자유설계보험)에 그 값이 실린다
+   * "새 위험률" 이면 M04 에 더해 잇는다 — 산출방법서 별첨·JSON 에 그 값이 실린다
    */
   const addFromLibrary = (picks: LibPick[]) => {
     const fresh = picks.filter((p) => p.target === "new");

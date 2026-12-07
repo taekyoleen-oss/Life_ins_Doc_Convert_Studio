@@ -113,7 +113,7 @@ export interface BenefitSpec {
   waitPayRatio?: number;
   /**
    * 면책과 삭감을 함께 둘 때만 — 삭감 기간(일, 계약일부터)과 그 동안의 지급 비율. 이때 waitDays 는 면책(지급 0) 기간이다.
-   * 하나만 있으면 옛 모양(waitDays + waitPayRatio)으로 적는다 — 자유설계보험이 그대로 읽게(coverTerms · withCoverTerms)
+   * 하나만 있으면 옛 모양(waitDays + waitPayRatio)으로 적는다 — 옛 모양을 읽는 쪽이 그대로 읽게(coverTerms · withCoverTerms)
    */
   reduceDays?: number;
   reduceRatio?: number;
@@ -223,7 +223,7 @@ export interface UnitSpec {
 /**
  * 시산 기준 — 보험료를 실제로 계산하는 계약 한 점(피보험자·기간·주기·가입금액).
  * 산출방법서의 정보가 아니라 계산하는 앱의 입력이다: 산출방법서를 읽을 때는 채우지 않고(parse),
- * 계산하는 앱(자유설계보험 상품 만들기의 "계약정보")이 채운다. 채워져 있을 때만 산출방법서에 싣는다(render).
+ * 계산하는 앱이 채운다. 채워져 있을 때만 산출방법서에 싣는다(render).
  */
 export interface ContractSpec {
   age?: number; sex?: Sex;
@@ -330,7 +330,7 @@ export const yearTerm = (spec: MethodSpec, payYears: number): number | undefined
 };
 export const endAgeLabel = (endAge?: number) => (endAge === undefined ? "—" : endAge >= WHOLE_LIFE_AGE ? `종신 (${endAge}세)` : `${endAge}세 만기`);
 /**
- * 계산하는 앱(자유설계보험)의 "보장 종료 연령"(그 나이까지 포함) ↔ 이 모듈의 만기 나이. 종신은 같은 수다.
+ * "보장 종료 연령"(그 나이까지 포함) ↔ 이 모듈의 만기 나이. 종신은 같은 수다.
  * ponytail: 보장 종료 109세는 만기 110세 = 종신으로 바뀐다(한 해 더) — 110세 정기 만기가 필요하면 종신 표시를 따로 둔다
  */
 export const lastCoveredAge = (endAge: number) => (endAge >= WHOLE_LIFE_AGE ? endAge : endAge - 1);

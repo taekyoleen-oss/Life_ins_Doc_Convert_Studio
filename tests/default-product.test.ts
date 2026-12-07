@@ -13,7 +13,7 @@ import { attachTables, sampleSheet } from "@/lib/sheet";
  * 기본 상품 — 종신보험(암진단 포함).
  *  사망·80% 이상 장해(사망형 1억) + 암 진단(진단형, 사망보험금의 50% = 5천만, 90일 면책, 100세)
  *  납입면제: 80% 이상 장해 · 암 진단 (사망은 계약 소멸 — 탈퇴로 준다). 위험률은 모두 남·여 표(공개 기본 위험률).
- * samples/09_종신보험(암진단포함)_MethodSpec.json 은 이 조건 + 표 그대로 — 자유설계보험 계산(tests/ui/default-product)과
+ * samples/09_종신보험(암진단포함)_MethodSpec.json 은 이 조건 + 표 그대로 — 이 앱의 계산 시험(tests/calc.test.ts)과
  * 엑셀 검산 파일(scripts/make-verify-xlsx.py)이 이 파일을 읽는다. VERIFY_UPDATE=1 이면 다시 쓴다.
  */
 const FILE = "samples/09_종신보험(암진단포함)_MethodSpec.json";

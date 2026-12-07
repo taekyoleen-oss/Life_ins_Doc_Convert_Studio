@@ -72,7 +72,7 @@ body { background: var(--background); color: var(--foreground); font-family: var
 .split-y { cursor: row-resize; }
 .split:hover, .split:focus-visible, .split:active { background: var(--primary); outline: none; }
 
-/* ---------- 조건 입력 카드 (자유설계보험 빌더와 같은 모양) ---------- */
+/* ---------- 조건 입력 카드 ---------- */
 .form-body { height: 100%; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: var(--background); }
 .card { border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 1px 2px #0000000a; transition: border-color .15s, box-shadow .15s; }
 .card:hover { box-shadow: 0 2px 8px #0000000f; }

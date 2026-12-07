@@ -124,7 +124,7 @@ function seriesLines(col: CalcSheet["cols"][number], c: Ctx): string[] {
   const nm = pyName(col.sym);
   const what = `# ▶ ${nm} — ${col.label}`;
   // 저해지형의 해지급부 현가 — 앱이 0 으로 두므로(표준형 보험료·준비금) 식을 옮기지 않는다
-  if (col.sym === "CSV") return [what, `# ${col.formula}`, `${nm} = [0.0] * (n + 1)   # 이 앱은 0 으로 둔다 — 저해지 해지급부의 값은 자유설계보험이 낸다`];
+  if (col.sym === "CSV") return [what, `# ${col.formula}`, `${nm} = [0.0] * (n + 1)   # 이 앱은 0 으로 둔다(표준형 보험료)`];
   if (!col.eq) return [what, `${nm} = ${JSON.stringify(col.values)}   # ${col.formula}`];
   const expr = toPython(col.eq.expr, c);
   if (col.offset) {

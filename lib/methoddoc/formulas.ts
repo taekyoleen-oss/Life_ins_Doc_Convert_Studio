@@ -55,7 +55,7 @@ export function rateSymbols(spec: MethodSpec): Map<string, string> {
   const rs = spec.rates.filter((r) => r.role !== "lapse");
   const out = new Map<string, string>();
   for (const r of rs) if (/^[A-Za-z][A-Za-z0-9]*$/.test(r.id) && !RESERVED_SYM.has(r.id) && ![...out.values()].includes(r.id)) out.set(r.id, r.id);
-  // 나머지는 옛 방식 — 그 밑글자가 하나뿐이면 q · r, 여럿이면 차례 위첨자(옛 판과 같은 모양 — 자유설계보험의 id 는 기호로 못 쓴다)
+  // 나머지는 옛 방식 — 그 밑글자가 하나뿐이면 q · r, 여럿이면 차례 위첨자(옛 판과 같은 모양 — 기호로 못 쓰는 id)
   const rest = rs.filter((r) => !out.has(r.id)), taken = new Set(out.values());
   for (const base of ["q", "r"] as const) {
     const list = rest.filter((r) => (r.role === "death") === (base === "q"));
@@ -143,7 +143,7 @@ export const deriveSurvivors = (spec: MethodSpec) => survivorsOf({ ...spec, surv
 
 /**
  * 생존자가 적힌 조건을 담보 쪽 칸과 맞춘다 — 담보의 탈퇴 위험률 = 그 생존자의 것, 납입면제 = [납입] 생존자의 사유 가운데 그 단위 담보 공통이 아닌 것.
- * 다른 앱(자유설계보험)은 담보의 탈퇴 위험률·납입면제로 계산하므로 MethodSpec 을 내기 전에 늘 맞춘다.
+ * MethodSpec JSON 을 읽는 쪽이 담보의 탈퇴 위험률·납입면제로 계산해도 같게 MethodSpec 을 내기 전에 늘 맞춘다.
  */
 export function syncFromSurvivors(spec: MethodSpec): MethodSpec {
   if (!spec.survivors?.length) return spec;
@@ -363,7 +363,7 @@ export interface BenefitModel {
   parts?: { name: string; sym: string; k: number; rate: string }[];
 }
 
-/** 면책 개월 — 계산하는 앱(자유설계보험)과 같은 환산(30.4일 = 1개월) */
+/** 면책 개월 — 환산(30.4일 = 1개월) */
 export const waitMonths = (days?: number) => (days ? Math.round(days / 30.4) : 0);
 
 /** 급부 위험률 — 따로 고른 rateId(사망형도), 없으면 그 담보의 탈퇴 사유 가운데 사망이 아닌 것이 하나일 때 그것 */
@@ -382,7 +382,7 @@ export function eventCauses(spec: MethodSpec, b: BenefitSpec): RateRef[] {
   return (picked?.rateIds ?? b.exitRateIds ?? []).map((id) => spec.rates.find((r) => r.id === id)).filter((r): r is RateRef => !!r && r.role !== "death");
 }
 
-/** 연령 구간 배수 → if 식. 구간이 있으면 덮이지 않은 나이는 0 배다(자유설계보험 stepMultiple 과 같다) */
+/** 연령 구간 배수 → if 식. 구간이 있으면 덮이지 않은 나이는 0 배다 */
 function stepsText(b: BenefitSpec): string | undefined {
   if (!b.steps?.length) return undefined;
   return b.steps.reduce((acc, s) => `if( ${s.fromAge} ≤ x+t ≤ ${s.toAge}, ${s.multiple}, ${acc} )`, "0");
@@ -728,7 +728,7 @@ export function generateFormulas(spec: MethodSpec): FormulaSpec[] {
     "PVB′ = PVB + CSV_0",
     "P = PVB′ / N*",
   ].join("\n"),
-    note: "ρ : 납입기간 중 해지환급금 비율(무해지 0). W^{표준} : 같은 조건의 표준형(완전 환급) 해지환급금. 적용해지율 w = 0 이면 CSV = 0 이고 보험료가 표준형과 같아진다. 납입기간 뒤(u ≥ m)에는 H = 0 이라 더해지지 않는다. CSV 는 표준형 환급금과 서로 맞물려 되풀이 계산이 필요하므로 이 앱의 시산은 CSV = 0 으로 두고(표준형 보험료), 그 값은 자유설계보험이 낸다." });
+    note: "ρ : 납입기간 중 해지환급금 비율(무해지 0). W^{표준} : 같은 조건의 표준형(완전 환급) 해지환급금. 적용해지율 w = 0 이면 CSV = 0 이고 보험료가 표준형과 같아진다. 납입기간 뒤(u ≥ m)에는 H = 0 이라 더해지지 않는다. CSV 는 표준형 환급금과 서로 맞물려 되풀이 계산이 필요하므로 이 앱의 시산은 CSV = 0 으로 둔다(표준형 보험료)." });
 
   const dy = spec.surrender.deductionYears ?? 7;
   const meth = isMethodExpenses(spec);
@@ -775,3 +775,6 @@ export function withFormulas(spec: MethodSpec): MethodSpec {
   });
   return { ...spec, formulas: [...auto, ...spec.formulas.map((f, i) => ({ ...f, path: f.path ?? `formulas[${i}]` })).filter((_, i) => !used.has(i))] };
 }
+
+/** 저해지형 식(premium:low)의 ※ 덧붙임 끝 문장을 고치기 전에 적힌 주석 — 옛 끝 문장만 지금 글로 읽는다(산출방법서 되읽기 · 조건의 formulas[].note). 다른 곳을 고친 주석은 그대로 고친 주석이다 */
+export const lowNote = (note: string) => note.replace(/CSV\s*=\s*0\s*으로\s*두고\s*\(\s*표준형\s*보험료\s*\)\s*,\s*그\s*값은\s*자유설계보험이\s*낸다\s*\./, "CSV = 0 으로 둔다(표준형 보험료).");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 import { applyChanges, diffSpec, relinkSheet, renamedRates, renameRate, syncWarnings } from "@/lib/conditions/changes";
-import { mergeSpec, patchYaml, specToYaml, yamlToSpec, yamlView } from "@/lib/conditions/yaml";
+import { jsonToSpec, mergeSpec, patchYaml, specToYaml, yamlToSpec, yamlView } from "@/lib/conditions/yaml";
 import { computeSpec } from "@/lib/methoddoc/calc";
 import { docToDocx } from "@/lib/methoddoc/docx";
 import { extractDocx, extractText } from "@/lib/methoddoc/extract";
@@ -39,6 +39,42 @@ describe("손대지 않은 산출방법서는 바뀐 곳이 없다", () => {
       expect(r.items).toEqual([]);
     });
   }
+
+  // 저해지형 식의 ※ 덧붙임 끝 문장을 고치기 전에 내려받은 문서 — 옛 글 그대로여도 사람이 고친 식이 아니다
+  it("옛 덧붙임 글이 실린 무해지 문서도 바뀐 곳이 없다", async () => {
+    const spec = sample("cancer"), secs = renderMethodDoc(withFormulas(spec));
+    const NOW = "CSV = 0 으로 둔다(표준형 보험료).", OLD = "CSV = 0 으로 두고(표준형 보험료), 그 값은 자유설계보험이 낸다.";
+    let n = 0;
+    for (const b of secs.flatMap((x) => x.blocks)) if (b.t === "note" && b.text.includes(NOW)) { b.text = b.text.replace(NOW, OLD); n++; }
+    expect(n).toBe(1);
+    const back = parseMethodDoc(await extractDocx(docToDocx(secs, title(spec))), { fallbackName: spec.meta.productName });
+    const r = mergeSpec(spec, back.spec, back.evidence, { standard: !!back.format });
+    expect(back.format).toBeTruthy();
+    expect(back.spec.formulas.map((f) => f.label)).toEqual(spec.formulas.map((f) => f.label));
+    expect(r.changes).toEqual([]);
+    expect(r.items).toEqual([]);
+    expect(yamlView(r.spec)).toEqual(yamlView(spec));
+  });
+
+  // 고치기 전 판에서 카드로 그 식을 고친 저장본 — 식을 처음 고칠 때 자동 덧붙임 글이 조건(formulas[].note)에 함께 적혔다
+  it("옛 덧붙임 글이 조건에 적힌 저장본도 문서에 옛 글이 없고 되올리면 바뀐 곳이 없다", async () => {
+    const base = sample("cancer"), auto = generateFormulas(base).find((f) => f.key === "premium:low")!;
+    const NOW = "CSV = 0 으로 둔다(표준형 보험료).", OLD = "CSV = 0 으로 두고(표준형 보험료), 그 값은 자유설계보험이 낸다.";
+    expect(auto.note).toContain(NOW);
+    const saved: MethodSpec = { ...base, formulas: [{ section: auto.section, label: auto.label, text: auto.text + " + 0", note: auto.note!.replace(NOW, OLD) }] };
+    const yaml = specToYaml(saved);
+    expect(yaml).toContain("자유설계보험이 낸다");
+    const spec = yamlToSpec(yaml).spec, secs = renderMethodDoc(withFormulas(spec));
+    expect(spec.formulas.map((f) => f.note)).toEqual([auto.note]);
+    expect(jsonToSpec(JSON.stringify(saved)).formulas.map((f) => f.note)).toEqual([auto.note]);
+    expect(JSON.stringify(secs)).not.toContain("자유설계보험이 낸다");
+    const back = parseMethodDoc(await extractDocx(docToDocx(secs, title(spec))), { fallbackName: spec.meta.productName });
+    const r = mergeSpec(spec, back.spec, back.evidence, { standard: !!back.format });
+    expect(back.spec.formulas.map((f) => f.label)).toEqual(["저해지·무해지환급형"]);
+    expect(r.changes).toEqual([]);
+    expect(r.items).toEqual([]);
+    expect(yamlView(r.spec)).toEqual(yamlView(spec));
+  });
 });
 
 type Case = [name: string, sample: string, edit: (s: MethodSpec) => void, ids: (s: MethodSpec) => string[]];

@@ -60,14 +60,14 @@ describe("03 사업방법서 발췌 — 판매 범위 표 → M01 가입 조건"
   });
 });
 
-describe("04·05·06 조건 파일 · 자유설계보험 JSON · 위험률 표", () => {
+describe("04·05·06 조건 파일 · MethodSpec JSON · 위험률 표", () => {
   it("04 YAML 은 그대로 조건이 된다", async () => {
     const { spec, errors } = await open("04_조건파일_암진단보장보험.yaml");
     expect(errors).toEqual([]);
     expect(spec).toEqual(yamlToSpec(SAMPLES[2].yaml).spec);
   });
-  it("05 자유설계보험 JSON: 주계약·특약 담보와 위험률 표 4개(위험률 표 창으로)", async () => {
-    const { spec, sheet } = await open("05_자유설계보험_암보험_MethodSpec.json");
+  it("05 MethodSpec JSON: 주계약·특약 담보와 위험률 표 4개(위험률 표 창으로)", async () => {
+    const { spec, sheet } = await open("05_암보험_MethodSpec.json");
     expect(spec.benefits.map((b) => [b.name, b.unit])).toEqual([["암 진단", "주계약"], ["암 입원", "특약1 암입원"]]);
     expect(sheet?.map.filter((m) => m.to === "rate")).toHaveLength(4);
     expect(sheet?.sheet.rows).toHaveLength(61);

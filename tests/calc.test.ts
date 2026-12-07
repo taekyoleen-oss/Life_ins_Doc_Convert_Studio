@@ -5,8 +5,8 @@ import { withFormulas } from "@/lib/methoddoc/formulas";
 import { jsonToSpec } from "@/lib/conditions/yaml";
 
 /**
- * 산출방법서의 식을 그대로 읽어 계산한 값이 계산 앱(자유설계보험 엔진)·엑셀 검산과 같은지.
- * samples/09_…_계산결과.json 은 자유설계보험이 같은 조건으로 낸 값이다 — 두 길이 만나는 지점이다.
+ * 산출방법서의 식을 그대로 읽어 계산한 값이 검산 기준값·엑셀 검산과 같은지.
+ * samples/09_…_계산결과.json 은 얼려 둔 검산 기준값이다.
  */
 const spec = jsonToSpec(readFileSync("samples/09_종신보험(암진단포함)_MethodSpec.json", "utf8"));
 const want = JSON.parse(readFileSync("samples/09_종신보험(암진단포함)_계산결과.json", "utf8")) as {
@@ -106,7 +106,7 @@ describe("산출방법서의 식으로 낸 보험료 = 계산 앱의 값", () =>
     expect(s0.scalars.map((x) => x.sym)).toEqual(["N*", "PVB", "P", "P_base", "G", "G₁", "G_10만", "P_β", "α^{표준}", "α^{공제}"]);
     expect(sheets.map((s) => s.per100k)).toEqual([261, 163]);
     expect([per100k, premium]).toEqual([424, 342500]);
-    // 책임준비금 — 엔진(자유설계보험)의 연도별 10만원당 준비금과 같다 · P_β 도 같다
+    // 책임준비금 — 검산 기준값의 연도별 10만원당 준비금과 같다 · P_β 도 같다
     sheets.forEach((s, i) => {
       const w = want.coverages[i];
       expect(s.cols.find((c) => c.sym === "V^{10만}")!.values.slice(0, w.n + 1)).toEqual(w.reserve100k);

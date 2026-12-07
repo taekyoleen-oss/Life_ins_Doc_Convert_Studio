@@ -54,7 +54,7 @@ describe("열 → 조건 → 산출방법서", () => {
       { to: "skip" },
     ]);
   });
-  it("남·여 열은 두 벌 다 싣는다(RateRef.tables) — 자유설계보험이 계약정보 성별로 고른다", () => {
+  it("남·여 열은 두 벌 다 싣는다(RateRef.tables) — 계산할 때 계약 성별로 고른다", () => {
     const st = { sheet, map };
     expect(usedColumns(st, "q")).toEqual({ M: 1, F: 2 });
     expect(usedColumns(st, "r80")).toEqual({ any: 3 });
@@ -74,7 +74,7 @@ describe("열 → 조건 → 산출방법서", () => {
     const bare = { ...m, rates: m.rates.map((r) => ({ ...r, table: undefined, tables: undefined })) };
     expect(attachTables(bare, st).rates.map((r) => [r.table, r.tables])).toEqual(m.rates.map((r) => [r.table, r.tables]));
   });
-  it("JSON 의 위험률 표 → 위험률 표 창 → 다시 붙이면 같은 표 (자유설계보험 JSON 을 열 때)", () => {
+  it("JSON 의 위험률 표 → 위험률 표 창 → 다시 붙이면 같은 표 (MethodSpec JSON 을 열 때)", () => {
     const withT = { ...spec, rates: [
       { ...spec.rates[0], id: "t1:r1", table: { ages: [40, 41, 42], values: [0.00103, 0.00112, 1.2e-7], sex: "M" as const } },
       { ...spec.rates[1], id: "t1:r2", table: { ages: [41, 42], values: [0.0013, 0.0014] } },

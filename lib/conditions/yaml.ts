@@ -1,5 +1,5 @@
 import { Document, isCollection, isMap, isNode, isScalar, isSeq, LineCounter, parseDocument, stringify, type Node } from "yaml";
-import { combosOf, generateFormulas, syncFromSurvivors } from "../methoddoc/formulas";
+import { combosOf, generateFormulas, lowNote, syncFromSurvivors } from "../methoddoc/formulas";
 import { diffSpec, renameRate, type ChangeItem } from "./changes";
 import { normFormula, parseRate, parseTimes, UNREAD } from "../methoddoc/parse";
 import {
@@ -177,8 +177,8 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
   for (const k of ["sumLimit", "renewal"] as const) if (str(pr[k])) product[k] = str(pr[k]);
   if (hasProduct(product)) spec.product = product;
 
-  // 시산 기준(contract)은 조건이 아니다 — 보험료를 계산하는 앱(자유설계보험 상품 만들기 M02 계약정보)이 정한다
-  if (raw.contract !== undefined) errors.push({ line: 0, message: "contract(시산 기준)는 쓰지 않습니다 — 가입나이·보험기간·납입기간은 자유설계보험 상품 만들기의 M02 계약정보에서 정합니다. 이 줄들은 지워도 됩니다" });
+  // 시산 기준(contract)은 조건이 아니다 — 계산할 계약 한 점은 맨 위 [산출 조건]에서 고른다(조건 파일에 저장하지 않는다)
+  if (raw.contract !== undefined) errors.push({ line: 0, message: "contract(시산 기준)는 쓰지 않습니다 — 성별·가입나이·납입기간은 맨 위 [산출 조건]에서 고릅니다. 이 줄들은 지워도 됩니다" });
 
   for (const k of ["interest", "standardInterest", "minGuaranteed", "averagePublished", "lowRatio"] as const) {
     if (b[k] === undefined) continue;
@@ -281,7 +281,7 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
   const rs = obj(raw.reserve), sr = obj(raw.surrender);
   spec.reserve = { notes: arr(rs.notes).map(str).filter((s): s is string => !!s) };
   spec.surrender = { notes: arr(sr.notes).map(str).filter((s): s is string => !!s), ...(num(sr.deductionYears) ? { deductionYears: num(sr.deductionYears) } : {}) };
-  spec.formulas = arr(raw.formulas).map(obj).map((f) => ({ section: str(f.section) ?? "기타", label: str(f.label) ?? "", text: str(f.text) ?? "", ...(str(f.note) ? { note: str(f.note) } : {}) }));
+  spec.formulas = arr(raw.formulas).map(obj).map((f) => ({ section: str(f.section) ?? "기타", label: str(f.label) ?? "", text: str(f.text) ?? "", ...(str(f.note) ? { note: lowNote(str(f.note)!) } : {}) }));
   spec.sections = arr(raw.sections).map(obj).map((s) => ({ title: str(s.title) ?? "", paragraphs: arr(s.paragraphs).map(str).filter((x): x is string => !!x) }));
 
   // 담보가 가리키는 위험률 id 가 목록에 있는지 — 급부 위험률 · 함께 묶는 급부는 위험률 합성도 된다
