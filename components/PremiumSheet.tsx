@@ -47,7 +47,7 @@ export function CalcDownloads({ spec, contract, calc, primary }: { spec: MethodS
   return (
     <>
       <button className={primary ? "btn-primary" : "btn"} onClick={() => download(`${file}_보험료계산.xlsm`, calcXlsm(spec, contract, calc).bytes, "application/vnd.ms-excel.sheet.macroEnabled.12")}
-        title="조건 · 위험률 · 계약 단위별 기수식 시트(수식) + 같은 계산의 VBA 모듈 — 매크로 사용 통합 문서">엑셀/VBA 내려받기 (.xlsm)</button>
+        title="조건 · 위험률 · 계약 단위별 기수식 시트(수식) + 같은 계산의 VBA 모듈 — 매크로 사용 통합 문서. 「조건」의 가입나이 · 성별 · 납입기간 · 보험기간 · 납입주기 · 만기 나이를 고치면 수식이 따라옵니다(줄은 상품의 가장 긴 보장기간까지 — 넘으면 「틀 확인」이 알립니다)">엑셀/VBA 내려받기 (.xlsm)</button>
       <button className="btn" onClick={() => download(`${file}_파이썬.zip`, pythonBundle(spec, contract, file, calc), "application/zip")}
         title="일괄 산출 스크립트(.py)와 같은 폴더에서 읽는 조건.csv · 위험률.csv — 값을 고쳐 다시 돌릴 수 있습니다">파이썬 내려받기 (.zip)</button>
     </>

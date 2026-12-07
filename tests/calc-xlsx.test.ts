@@ -40,7 +40,7 @@ const next = (c: string, k = 1) => { let n = 0; for (const ch of c) n = n * 26 +
 describe("보험료 계산 → 엑셀 수식", () => {
   it("파일 모양 — 장은 조건 · 위험률 · 주계약, 엑셀 이름은 「조건」 칸, 2행 머리에 메모", () => {
     const wb = text("xl/workbook.xml");
-    expect([...wb.matchAll(/<sheet name="([^"]+)"/g)].map((m) => m[1])).toEqual(["조건", "위험률", "주계약"]);
+    expect([...wb.matchAll(/<sheet name="([^"]+)"/g)].map((m) => m[1])).toEqual(["조건", "위험률", "주계약", "주계약 (표준이율)"]);   // 표준이율이 있으면 같은 식을 표준이율로 센 장(α^표준 · V^표준)
     expect(wb).toContain(`<definedName name="x_age">'조건'!$B$6</definedName>`);
     expect(wb).toContain(`<definedName name="sum_assured">'조건'!$B$9</definedName>`);
     expect(wb).toMatch(/<definedName name="per100k_0">'주계약'!\$[A-Z]+\$\d+<\/definedName>/);   // VBA 가 엑셀 값과 견주는 칸
@@ -64,9 +64,16 @@ describe("보험료 계산 → 엑셀 수식", () => {
     expect(cell(cond, "B13")).toEqual({ f: "1/(1+B12)" });
     expect(cell(cond, "B14")).toEqual({ v: 0.0325 });
     expect(cell(cond, "C16")?.s).toBe("alphaS");
-    // 보장 표 — 계약 단위 · 보장 · n · m · 배수
-    expect([cell(cond, "B25")?.s, cell(cond, "C25"), cell(cond, "E25")]).toEqual(["사망·80% 이상 장해", { v: 71 }, { v: 1 }]);
-    expect([cell(cond, "B26")?.s, cell(cond, "C26"), cell(cond, "E26")]).toEqual(["암 진단", { v: 60 }, { v: 0.5 }]);
+    // 보장 표 — 계약 단위 · 보장 · n · m(가입나이 · 만기 나이 · 납입기간에서 나오는 수식, 이름 n_1 · m_1) · 배수 · 만기 나이(입력)
+    expect([cell(cond, "B25")?.s, cell(cond, "C25"), cell(cond, "D25"), cell(cond, "E25")]).toEqual(["사망·80% 이상 장해", { f: "MAX(1,IF($H$25>=110,$H$25+1-x_age,$H$25-x_age))" }, { f: "MIN(pay_years,n_1)" }, { v: 1 }]);
+    expect([cell(cond, "B26")?.s, cell(cond, "C26"), cell(cond, "E26"), cell(cond, "H26")]).toEqual(["암 진단", { f: "MAX(1,IF($H$26>=110,$H$26+1-x_age,$H$26-x_age))" }, { v: 0.5 }, { v: 100 }]);
+    const wb = text("xl/workbook.xml");
+    expect(wb).toContain(`<definedName name="n_1">'조건'!$C$25</definedName>`);
+    // 보장 표 아래 — 납입기간 입력 · 틀 확인
+    const pay = Number(/<definedName name="pay_years">'조건'!\$B\$(\d+)<\/definedName>/.exec(wb)![1]);
+    expect(pay).toBeGreaterThan(26);
+    expect(cell(cond, `B${pay}`)).toEqual({ v: 20 });
+    expect(cell(cond, `B${pay + 1}`)?.f).toBe('IF(MAX(n_1,n_2)>96,"틀 밖 — 줄이 모자랍니다. 앱에서 다시 내려받으세요","틀 안")');
   });
 
   it("「위험률」 — 3행 이름(남/여) · 4행 열쇠(기호 남/여, VBA 가 찾는다) · 5행부터 연령별 값", () => {
@@ -88,14 +95,14 @@ describe("보험료 계산 → 엑셀 수식", () => {
     const l = colOf("l "), d = colOf("d "), D = colOf("D "), N = colOf("N "), M = colOf("M "), V = colOf("V "), V100k = colOf("V^{10만}"), W = colOf("W "), R = colOf("환급률");
     expect(cell(main, `${Q1}3`)?.f).toBe("MIN(1,((C3+D3)-((C3*D3)/2)))");    // Q⁽¹⁾ = min(1, q + r − q·r/2)
     expect(cell(main, `${l1}3`)).toEqual({ v: 100000 });                  // 기준 인원은 값
-    expect(cell(main, `${l1}4`)).toEqual({ f: `(${l1}3*(1-${Q1}3))` });    // l⁽¹⁾_{x+t+1} = l⁽¹⁾_{x+t} × (1 − Q⁽¹⁾_{x+t})
+    expect(cell(main, `${l1}4`)?.f).toMatch(new RegExp(`^IF\\(\\$A4>\\$[A-Z]+\\$3,0,\\(${l1}3\\*\\(1-${Q1}3\\)\\)\\)$`));   // 만기(n) 뒤 줄은 0    // l⁽¹⁾_{x+t+1} = l⁽¹⁾_{x+t} × (1 − Q⁽¹⁾_{x+t})
     expect(cell(main, `${D1}3`)).toEqual({ f: `(${l1}3*F3)` });            // D⁽¹⁾ = l⁽¹⁾·v^t
-    expect(cell(main, `${N1}3`)?.f).toBe(`SUM(${D1}3:${D1}74)`);           // N⁽¹⁾ = Σ_{u≥t} D⁽¹⁾ (n = 71 → 3~74행)
+    expect(cell(main, `${N1}3`)?.f).toBe(`SUM(${D1}3:${D1}$99)`);   // 틀의 끝 줄까지(상품 틀 T = 96 → 3~99행, 만기 뒤 줄은 0)           // N⁽¹⁾ = Σ_{u≥t} D⁽¹⁾ (n = 71 → 3~74행)
     // [납입] 유지자 lx(3) — 질병(장해 D · 암 E)을 곱으로 묶은 R⁽³⁾, 사망(C 열)과는 겹치는 부분 절반인 Q⁽³⁾
     const R3 = colOf("R^{(3)} "), Q3 = colOf("Q^{(3)} "), l3 = colOf("l^{(3)} ");
     expect(cell(main, `${R3}3`)?.f).toBe("(1-((1-D3)*(1-E3)))");
     expect(cell(main, `${Q3}3`)?.f).toBe(`MIN(1,((C3+${R3}3)-((C3*${R3}3)/2)))`);
-    expect(cell(main, `${l3}4`)).toEqual({ f: `(${l3}3*(1-${Q3}3))` });
+    expect(cell(main, `${l3}4`)?.f).toContain(`(${l3}3*(1-${Q3}3))`);
     // 보험금은 앞의 유지자 lx 를 가져다 쓴다 — 이 담보의 l · D · N 은 lx(1) 의 칸
     expect(cell(main, `${l}3`)).toEqual({ f: `${l1}3` });
     expect(cell(main, `${D}3`)).toEqual({ f: `${D1}3` });
@@ -111,8 +118,8 @@ describe("보험료 계산 → 엑셀 수식", () => {
     // 둘째 담보(암 진단)의 구역 — 같은 위험률 열(사망률 C · 암발생률 E)을 쓴다
     const Q2 = colOf("Q^{(2)} ");
     expect(cell(main, `${Q2}3`)?.f).toBe("MIN(1,((C3+E3)-((C3*E3)/2)))");
-    expect(cell(main, `${Q2}63`)).not.toBeNull();                           // 100세 만기 → n = 60 → 3~63행
-    expect(cell(main, `${Q2}64`)).toBeNull();
+    expect(cell(main, `${Q2}99`)).not.toBeNull();   // 줄은 상품 틀(가장 어린 15세 종신 → 96년)까지                           // 100세 만기 → n = 60 → 3~63행
+    expect(cell(main, `${Q2}100`)).toBeNull();
   });
 
   it("차례 — 보험료 계산 결과가 준비금보다 왼쪽, 그 사이 한 열을 비운다", () => {
@@ -132,8 +139,8 @@ describe("보험료 계산 → 엑셀 수식", () => {
     const lab = (d: number) => cell(main, `${L}${r0 + d}`)?.s ?? "";
     expect([lab(0), lab(1), lab(2), lab(3)]).toEqual(["보장기간 n (년)", "납입기간 m (년)", "보장금액 배수", "보장금액 (원) = 가입금액 × 배수"]);
     expect([cell(main, `${v1}2`)?.s, cell(main, `${v2}2`)?.s, cell(main, `${sum}2`)?.s]).toEqual(["사망·80% 이상 장해", "암 진단", "합계"]);
-    expect(cell(main, `${v1}${r0}`)).toEqual({ f: "'조건'!$C$25" });
-    expect(cell(main, `${v2}${r0}`)).toEqual({ f: "'조건'!$C$26" });
+    expect(cell(main, `${v1}${r0}`)).toEqual({ f: "IF(n_1>96,1/0,n_1)" });   // 틀(96)을 넘으면 #DIV/0!
+    expect(cell(main, `${v2}${r0}`)).toEqual({ f: "IF(n_2>96,1/0,n_2)" });
     expect(cell(main, `${v2}${r0 + 2}`)).toEqual({ f: "'조건'!$E$26" });
     expect(cell(main, `${v2}${r0 + 3}`)?.f).toBe(`sum_assured*$${v2}$${r0 + 2}`);
     const rowOf = (label: string) => Number([...main.matchAll(new RegExp(`<c r="${L}(\\d+)"[^>]*><is><t[^>]*>${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "g"))][0][1]);
@@ -153,13 +160,13 @@ describe("보험료 계산 → 엑셀 수식", () => {
     expect([got.per100k, got.premium]).toEqual([424, 342500]);
   });
 
-  it("생활비암 — 식을 적은 합성은 머리에 (조정), 2차원 발생후 사망률로 센 a^{(생존)} 은 값 열", async () => {
+  it("생활비암 — 식을 적은 합성은 머리에 (조정), 2차원 발생후 사망률로 센 a^{(생존)} 은 「발생후1」 장을 가리키는 수식", async () => {
     const s0 = yamlToSpec(SAMPLES.find((s) => s.id === "livingCancer")!.yaml).spec;
     const sp = attachTables(s0, sampleSheet(s0.rates, BASE_RATES_CSV));
     const fs = await unzip(calcWorkbook(sp, { ...contract, payYears: 15 }));
     const sh = new TextDecoder().decode(fs.get("xl/worksheets/sheet3.xml")!);
     expect(sh).toMatch(/<c r="[A-Z]+2"[^>]*><is><t[^>]*>R\^\{\(2\)\} [^<]*\(조정\)<\/t>/);
-    // 진단 나이 × 경과의 격자(l^{(발생후)})는 한 해 한 줄에 담을 수 없어 그 열을 값으로 싣는다(재계산 차이 0 — scripts/check-calc-xlsx.ps1)
+    // 진단 나이 × 경과의 격자(l^{(발생후)})는 「발생후1」 장에 깔고 이 열은 그 장의 칸을 가리킨다(calc-xlsx-grid.ts)
     expect(sh).toMatch(/<c r="([A-Z]+)2"[^>]*><is><t[^>]*>a\^\{\(생존\)\}/);
     expect(new TextDecoder().decode(fs.get("xl/comments3.xml")!)).toContain("(조정)");
   });

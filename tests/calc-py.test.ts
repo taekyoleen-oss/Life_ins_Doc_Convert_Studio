@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { calcPython, pyName, pythonBundle, pythonScript, toPython } from "@/lib/methoddoc/calc-py";
 import { unzip } from "@/lib/methoddoc/extract";
-import { computeSavings, computeSpec, parseEquation, SAVINGS_SCENARIOS } from "@/lib/methoddoc/calc";
+import { calcSheets, computeSavings, computeSpec, parseEquation, SAVINGS_SCENARIOS, type CalcContract } from "@/lib/methoddoc/calc";
+import type { MethodSpec } from "@/lib/methoddoc/spec";
 import { jsonToSpec, yamlToSpec } from "@/lib/conditions/yaml";
 import { SAMPLES } from "@/lib/samples";
 import { attachTables, sampleSheet } from "@/lib/sheet";
@@ -105,5 +106,60 @@ describe("보험료 계산 → 파이썬", () => {
     const want = computeSpec(withRates, contract);
     expect(want.errors).toEqual([]);
     expect(got.map((g) => [g.name, g.per100k, g.premium])).toEqual(want.benefits.map((b) => [b.name, b.per100k, b.premium]));
+  }, 60000);
+  // 파이썬 묶음의 조건.csv 만 다른 계약으로 고쳐 돌리면 그 계약의 엔진 값과 같다 — 가입나이 · 성별 · 납입기간 · 만기 나이/보험기간 · 이율
+  // 보장성(표준이율 · 해지율 w) · 2차원 격자(리필종신 · 생활비암 N년 만기) · 적립형. 보험료와 해마다의 V · W(1원당)까지 견준다
+  const sampleSpec = (id: string) => { const sp = yamlToSpec(SAMPLES.find((x) => x.id === id)!.yaml).spec; return attachTables(sp, sampleSheet(sp.rates, BASE_RATES_CSV)); };
+  const setCsv = (text: string, name: string, v: string | number) => {
+    const re = new RegExp(`^${name},[^,\r\n]*,`, "m");
+    expect(re.test(text), name).toBe(true);
+    return text.replace(re, `${name},${v},`);
+  };
+  const close = (a: number[], b: number[], what: string) => {
+    expect(a.length, what).toBe(b.length);
+    a.forEach((x, k) => expect(Math.abs(x - b[k]), `${what}[${k}] ${x} ≠ ${b[k]}`).toBeLessThanOrEqual(1e-9 * Math.max(1, Math.abs(b[k]))));
+  };
+  type Edit = { id: string; edits: Record<string, string | number>; spec: (sp: MethodSpec) => MethodSpec; contract: CalcContract };
+  const EDITS: Edit[] = [
+    { id: "wholeCancer", edits: { x: 50, sex: "여", pay_years: 10, i: 0.03, end_age_2: 80 }, contract: { sex: "F", age: 50, payYears: 10, freq: 12, sumAssured: 1e8 },
+      spec: (sp) => ({ ...sp, basis: { ...sp.basis, interest: 0.03 }, benefits: sp.benefits.map((b) => (b.id === "b2" ? { ...b, endAge: 80 } : b)) }) },
+    { id: "cancer", edits: { x: 33, pay_years: 10, k: 1 }, contract: { sex: "M", age: 33, payYears: 10, freq: 1, sumAssured: 1e8 }, spec: (sp) => sp },
+    { id: "refillWhole", edits: { x: 30, sex: "여", pay_years: 10 }, contract: { sex: "F", age: 30, payYears: 10, freq: 12, sumAssured: 1e8 }, spec: (sp) => sp },
+    { id: "livingCancer", edits: { x: 50, term_years: 15, pay_years: 15, i: 0.03 }, contract: { sex: "M", age: 50, payYears: 15, freq: 12, sumAssured: 1e8 },
+      spec: (sp) => ({ ...sp, basis: { ...sp.basis, interest: 0.03 } }) },
+  ];
+  it.skipIf(!py).each(EDITS.map((e) => [e.id, e] as const))("파이썬 묶음 %s — 조건.csv 의 나이 · 성별 · 기간 · 이율을 고치면 그 계약의 엔진 값", async (_id, e) => {
+    const sp = sampleSpec(e.id);
+    const files = await unzip(pythonBundle(sp, contract, "p"));
+    const dir = mkdtempSync(join(tmpdir(), "calc-pye-"));
+    for (const [nm, b] of files) writeFileSync(join(dir, nm), b);
+    let cond = new TextDecoder().decode(files.get("조건.csv")!);
+    for (const [k, v] of Object.entries(e.edits)) cond = setCsv(cond, k, v);
+    writeFileSync(join(dir, "조건.csv"), cond);
+    const r = spawnSync(py!, [join(dir, "p_일괄산출.py")], { encoding: "utf8", cwd: tmpdir(), env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    expect(r.status, r.stderr).toBe(0);
+    const got = JSON.parse(r.stdout.split("\n").find((l) => l.startsWith("RESULT "))!.slice(7)) as { id: string; n: number; m: number; per100k: number; premium: number; V?: number[]; W?: number[] }[];
+    const want = calcSheets(e.spec(sp), e.contract);
+    expect(got.map((g) => [g.id, g.n, g.m, g.per100k, g.premium])).toEqual(want.sheets.map((s) => [s.id, s.n, s.m, s.scalars.find((x) => x.sym === "G_10만")?.value, s.premium]));
+    for (const s of want.sheets) {
+      const g = got.find((x) => x.id === s.id)!;
+      for (const sym of ["V", "W"]) close(g[sym as "V" | "W"] ?? [], s.cols.find((x) => x.sym === sym)!.values, `${s.id}.${sym}`);
+    }
+  }, 60000);
+
+  it.skipIf(!py)("파이썬 묶음 적립형 — 조건.csv 의 나이 · 성별 · 보험기간 · 기본보험료를 고치면 그 계약의 환급금", async () => {
+    const sp = sampleSpec("savings");
+    const files = await unzip(pythonBundle(sp, contract, "s"));
+    const dir = mkdtempSync(join(tmpdir(), "calc-pys-"));
+    for (const [nm, b] of files) writeFileSync(join(dir, nm), b);
+    let cond = new TextDecoder().decode(files.get("조건.csv")!);
+    expect(cond).toContain("term_years,10,");
+    for (const [k, v] of Object.entries({ x: 45, sex: "여", term_years: 5, G: 200000 })) cond = setCsv(cond, k, v);
+    writeFileSync(join(dir, "조건.csv"), cond);
+    const r = spawnSync(py!, [join(dir, "s_일괄산출.py")], { encoding: "utf8", cwd: tmpdir(), env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+    expect(r.status, r.stderr).toBe(0);
+    const res = JSON.parse(r.stdout.split("\n").find((l) => l.startsWith("RESULT "))!.slice(7));
+    const c2: CalcContract = { sex: "F", age: 45, payYears: 5, freq: 12, basePremium: 200000 };
+    for (const sc of SAVINGS_SCENARIOS) expect(res[sc.id], sc.id).toEqual(computeSavings(sp, c2, sc.id).rows.map((x) => x.w));
   }, 60000);
 });

@@ -1,6 +1,6 @@
 import { calcSheets, evalIndex, roundDigits, sheetsByUnit, type CalcContract, type CalcGrid, type CalcSheet, type CalcSheets, type Node } from "./calc";
 import { STEPS, pyName, sheetParts } from "./calc-py";
-import { calcBook } from "./calc-xlsx";
+import { calcBook, productFrame } from "./calc-xlsx";
 import { writeXlsx } from "./xlsx";
 import { cpSafe, vbaBytes, vbaProject } from "./vba-project";
 import { flatRates, rateTable, type MethodSpec } from "./spec";
@@ -186,16 +186,19 @@ interface Block { lines: string[]; locals: string[] }
  * 지금 조건·계약의 계산을 엑셀 VBA 모듈 글로. warnings — 옮기지 못한 기호(0 으로 둔 것). 비어 있어야 앱과 같은 값을 낸다.
  * 진입점: LifeCalc_Run(계산 + [VBA 결과] 시트) · LifeCalc_Compute(계산만 — 결과는 rs* 배열)
  */
-export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): { text: string; warnings: string[] } {
+export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract), opt: { T?: number } = {}): { text: string; warnings: string[] } {
   spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const warnings: string[] = [];
   const sheets = calc.sheets.filter((s) => !s.error);
   const sav = !!spec.savings;
   const K = Math.max(1, sheets.length);
-  const NMAX = Math.max(1, ...sheets.map((s) => s.n));
+  // 결과 배열의 줄 수 = 엑셀 파일의 틀 T (calcBook 과 같게 — 「조건」 장에서 나이 · 기간을 바꿔도 이 안이면 따라온다)
+  const NMAX = Math.max(1, opt.T ?? Math.max(productFrame(spec) ?? 0, ...sheets.map((s) => s.n)));
+  // 「조건」 장의 담보 번호 k (n_k · m_k · alphaP_k) — 보장 표의 차례(계약 단위마다 이어서, 1부터)
+  const kOf = new Map(sheetsByUnit({ ...calc, sheets }).flatMap((u) => u.sheets).map((s, j) => [s.id, j + 1]));
   const sex = contract.sex === "F" ? "F" : "M";
   const names = new Names();
-  names.reserve([...ENGINE_VARS, ...RS1, ...RS2, "rsUnit", "rsName", ...HELPERS, "t", "PF_K", "PF_NMAX", "LifeCalc_Run", "LifeCalc_Compute", "LifeCalc_Write", "LoadRates"]);
+  names.reserve([...ENGINE_VARS, ...RS1, ...RS2, "rsUnit", "rsName", ...HELPERS, "t", "gS", "i_keep", "PF_K", "PF_NMAX", "LifeCalc_Run", "LifeCalc_Compute", "LifeCalc_Write", "LoadRates"]);
   const arrays = new Set<string>(), scalars = new Set<string>();
   const ctr = { n: 0 };
   const first = sheets[0];
@@ -249,9 +252,13 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     for (const col of s.cols) { const nm = names.get(`a:${col.sym}`, `${col.kind === "rate" ? "r" : "s"}_${ascii(col.sym)}`); env.series.set(col.sym, nm); arrays.add(nm); }
     for (const g of s.grids ?? []) { const nm = names.get(`a:${g.sym}`, `g_${ascii(g.sym)}`); env.series.set(g.sym, nm); arrays.add(nm); }
     for (const sc of [...s.scalars.map((x) => x.sym), "G₁", "G_10만"]) { const nm = names.get(`k:${sc}`, `k_${ascii(sc)}`); env.scalars.set(sc, nm); scalars.add(nm); }
+    // 표준이율 i_std 가 있으면 α^{표준} · V^{표준} 은 같은 단계를 표준이율로 한 번 더 돌려 Calc_i 가 채운다(엔진 buildModel 과 같다)
+    const std = s.inputs.some((x) => x.name === "i_std") && (s.cols.some((x) => x.sym === "V^{표준}") || s.scalars.some((x) => x.sym === "α^{표준}"));
+    const byStd = (sym: string, nm: string): Block => ({ lines: [`' ▶ ${nm} - ${sym} : 같은 식을 표준이율 i_std 로 한 번 더 돌려 Calc_${i} 가 먼저 채운다`], locals: [] });
     const colBlock = (col: Col): Block => {
       const nm = env.series.get(col.sym)!;
       const top = [`' ▶ ${nm} - ${col.sym} ${col.label}`, ...cm(col.formula)];
+      if (std && col.sym === "V^{표준}") return byStd(col.sym, nm);
       if (!col.eq) return { lines: [...top, `ReDim ${nm}(0 To n_term)`, ...col.values.map((v, t) => `${nm}(${t}) = ${vbaNum(v)}`)], locals: [] };
       const c: Cx = { env, ser: true, sums: new Map(), pre: [], locals: [], ctr };
       const expr = vb(col.eq.expr, c);
@@ -263,35 +270,43 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     const scBlock = (sc: Sc): Block => {
       const nm = env.scalars.get(sc.sym)!;
       const top = [`' ▶ ${nm} - ${sc.sym} ${sc.label}`, ...cm(sc.formula)];
+      if (sc.sym === "α^{표준}") return std ? byStd(sc.sym, nm)   // 표준이율이 없으면 같은 이율의 P_base 로 (엔진과 같다)
+        : { lines: [...top, `${nm} = alpha_S + alpha_P * PfRoundHU(${env.scalars.get("P_base") ?? "0#"}, 5)`], locals: [] };
       if (!sc.eq) return { lines: [...top, `${nm} = ${vbaNum(sc.value)}   ' 앱이 계산한 값`], locals: [] };
       const c: Cx = { env, ser: false, sums: new Map(), pre: [], locals: [], ctr };
       const expr = vb(sc.eq.expr, c);
       return { lines: [...top, ...c.pre, `${nm} = ${expr}`], locals: c.locals };
     };
     /** 2차원 계열 — (진단 자리 t, 경과 s). 위험률 표는 경과마다 그 표에서, 경과의 식은 s 로 한 칸씩 */
+    // 2차원 계열의 경과 수 S = max(n, 사망보장 기간, 생존보장 확정 + 생존기간) — n 을 「조건」 장에서 읽으므로 변수로
+    const af = spec.benefits.find((b) => b.id === s.id)?.after;
+    const gS = [`gS = PfMax2(n_term, ${vbaNum(Math.max(af?.death?.years ?? 0, af?.live ? af.live.fixed + af.live.years : 0))})   ' 경과 수 S = max(n, 사망보장 기간, 생존보장 확정 + 생존기간)`];
     const gridBlock = (g: CalcGrid): Block => {
       const nm = env.series.get(g.sym)!, sv = `sv${++ctr.n}`;
-      const top = [`' ▶ ${nm} - ${g.sym} ${g.label} : ${nm}(t, s) = 진단 나이 x + t, 진단 뒤 s 년`];
+      const top = [`' ▶ ${nm} - ${g.sym} ${g.label} : ${nm}(t, s) = 진단 나이 x + t, 진단 뒤 s 년`, ...gS];
       if (g.rates) {
         const { cols, ultimate } = g.rates, U = cols.length - 1, tb = (name: string) => tableOf.get(name)?.tb;
         if (cols.some((x) => !tb(x)) || (ultimate && !tb(ultimate))) env.warn(`위험률 표 ${g.sym}`);
-        return { locals: [`${sv} As Long`], lines: [...top, `ReDim ${nm}(0 To n_term, 0 To ${g.S - 1})`, `For t = 0 To n_term`,
+        return { locals: [`${sv} As Long`, "gS As Double"], lines: [...top, `ReDim ${nm}(0 To n_term, 0 To PfMax2(gS - 1, ${U}))`, `For t = 0 To n_term`,
           ...cols.map((x, k) => `    ${nm}(t, ${k}) = PfAt(${tb(x) ?? "tb_none"}, x_age + t)   ' 경과 ${k}년 - ${x}`),
-          `    For ${sv} = ${U + 1} To ${g.S - 1}   ' 그 뒤는 ${ultimate ?? cols[U]} (그때 나이)`,
+          `    For ${sv} = ${U + 1} To gS - 1   ' 그 뒤는 ${ultimate ?? cols[U]} (그때 나이)`,
           `        ${nm}(t, ${sv}) = PfAt(${tb(ultimate ?? cols[U]) ?? "tb_none"}, x_age + t + ${sv}${ultimate ? "" : ` - ${U}`})`, `    Next ${sv}`, "Next t"] };
       }
-      const c: Cx = { env, ser: true, sums: new Map([["s", sv]]), pre: [], locals: [`${sv} As Long`], ctr };
+      const c: Cx = { env, ser: true, sums: new Map([["s", sv]]), pre: [], locals: [`${sv} As Long`, "gS As Double"], ctr };
       const init = g.init ? vb(g.init.expr, c) : "0#", preInit = c.pre.splice(0);
       const off = g.recur ? Math.round(evalIndex(g.recur.targets[0].dur!, { s: 0, t: 0, u: 0 })) : 1;
       const rec = g.recur ? vb(g.recur.expr, c) : undefined;
-      return { locals: c.locals, lines: [...top, ...[g.init, g.recur].flatMap((e) => (e ? cm(e.line) : [])), `ReDim ${nm}(0 To n_term, 0 To ${g.S})`, `For t = 0 To n_term`,
+      return { locals: c.locals, lines: [...top, ...[g.init, g.recur].flatMap((e) => (e ? cm(e.line) : [])), `ReDim ${nm}(0 To n_term, 0 To gS)`, `For t = 0 To n_term`,
         ...ind([...preInit, `${nm}(t, 0) = ${init}`]),
-        ...(rec ? [`    For ${sv} = 0 To ${g.S - off}`, ...ind([...c.pre, `${nm}(t, ${sv} + ${off}) = ${rec}`], 2), `    Next ${sv}`] : []), "Next t"] };
+        ...(rec ? [`    For ${sv} = 0 To gS - ${off}`, ...ind([...c.pre, `${nm}(t, ${sv} + ${off}) = ${rec}`], 2), `    Next ${sv}`] : []), "Next t"] };
     };
     const { rates, discount, steps } = sheetParts(s);
     // 조건 — 위험률 계열(표에서 이 담보의 기간만큼) · 현가율
     const condBlocks: Block[] = [...rates.map((col): Block => {
       const nm = env.series.get(col.sym)!, t = tableOf.get(col.label);
+      // 적용해지율 w — 납입기간 m 안에서만 해지율 (엔진 · 엑셀 IF(t < m, 해지율, 0) 과 같다)
+      if (col.sym === "w" && col.values.every((v, k) => v === (k < s.m ? col.values[0] : 0)))
+        return { lines: [`' ▶ ${nm} - w ${col.label} (${col.formula}) - 납입기간 m 안에서만`, `ReDim ${nm}(0 To n_term)`, `For t = 0 To n_term`, `    ${nm}(t) = PfIf(PfLt(t, m_pay), ${vbaNum(col.values[0] ?? 0)}, 0#)`, "Next t"], locals: [] };
       if (!t || col.sym === "w") return { lines: [`' ▶ ${nm} - ${col.sym} ${col.label} (${col.formula})`, `ReDim ${nm}(0 To n_term)`, ...col.values.map((v, k) => `${nm}(${k}) = ${vbaNum(v)}`)], locals: [] };
       return { lines: [`' ▶ ${nm} - ${col.sym} ${col.label} (위험률 표 ${t.tb} 에서 가입나이부터, 표에 없는 나이는 0)`, `ReDim ${nm}(0 To n_term)`, `For t = 0 To n_term`, `    ${nm}(t) = PfAt(${t.tb}, x_age + t)`, "Next t"], locals: [] };
     }), ...discount.map((col): Block => {
@@ -347,16 +362,31 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
       `rsPrem(${i}) = Int(rsPer100k(${i}) * S_amt / 1000000# + 1E-09) * 10#`,
       `For t = 0 To n_term`, ...yearly([["rsV", ser("V")], ["rsW", ser("W")], ["rsRatio", ser("환급률")]]), "Next t",
     ];
+    // n · m · α_P 는 「조건」 장의 담보별 칸(이름 n_k · m_k · alphaP_k)에서 — 가입나이 · 납입기간을 바꾸면 따라온다. 이름이 없으면 내려받은 값
+    const k = kOf.get(s.id) ?? i;
+    const READ: Record<string, string> = { n_term: `n_${k}`, m_pay: `m_${k}`, alphaP: `alphaP_${k}` };
+    const lineOf = (name: string, v: string, label: string) => `${INPUT_VAR[name]} = ${READ[name] ? `PfNum("${READ[name]}", ${v})` : v}   ' ${label}`;
+    const vStd = std ? env.series.get("V^{표준}") : undefined, V = env.series.get("V");
     subs.push([
-      BAR, `' ■ ${tag} (${s.unit} · ${s.group})`, `'   담보 하나를 독립된 소형 상품으로 본다 - 보장기간 n 과 납입기간 m 은 이 담보의 것`, BAR,
-      `Private Sub Calc_${i}()`, `    Dim t As Long`,
+      BAR, `' ■ ${tag} (${s.unit} · ${s.group})`, `'   담보 하나를 독립된 소형 상품으로 본다 - 보장기간 n 과 납입기간 m 은 이 담보의 것 (「조건」 장 n_${k} · m_${k})`, BAR,
+      `Private Sub Calc_${i}()`, `    Dim t As Long${std ? ", i_keep As Double" : ""}`,
       ...ind([
         `' === ${tag} - 조건 ===`,
-        ...per.map((x) => `${INPUT_VAR[x.name!]} = ${vbaNum(x.value as number)}   ' ${x.label}${x.note ? ` - ${x.note}` : ""}`),
+        lineOf("n_term", inp("n_term") ? vbaNum(inp("n_term")!.value as number) : vbaNum(s.n), "보험기간 n"),
+        lineOf("m_pay", inp("m_pay") ? vbaNum(inp("m_pay")!.value as number) : s.m === s.n ? "n_term" : vbaNum(s.m), `납입기간 m${s.m === s.n ? " (전기납)" : ""}`),
+        `If n_term > PF_NMAX Then Err.Raise vbObjectError + 515, "${VBA_MODULE}", "${s.name}: 보장기간 " & n_term & "년이 이 파일의 틀(" & PF_NMAX & "년)을 넘습니다 - 앱에서 다시 내려받으세요."`,
+        ...per.filter((x) => x.name !== "n_term" && x.name !== "m_pay").map((x) => lineOf(x.name!, vbaNum(x.value as number), `${x.label}${x.note ? ` - ${x.note}` : ""}`)),
         sav ? `S_amt = S_won   ' 보장금액(원)` : s.multiple !== undefined && !s.base ? `S_amt = sum_assured * S_mult   ' 보장금액(원) = 가입금액 × 배수` : `S_amt = ${vbaNum(s.amount)}   ' 보장금액(원)${s.base ? " - 이 계약 단위 정액 보장의 1회 보험료 합 × 배수" : ""}`,
-        ...(inp("alphaP") && !per.some((x) => x.name === "alphaP") ? [`alpha_P = ${vbaNum(inp("alphaP")!.value as number)}`] : []),
-        ...(inp("n_term") ? [] : [`n_term = ${s.n}   ' 보험기간`]),
-        ...(inp("m_pay") ? [] : [`m_pay = ${s.m}   ' 납입기간${s.m === s.n ? " (전기납)" : ""}`]),
+        ...(inp("alphaP") && !per.some((x) => x.name === "alphaP") ? [lineOf("alphaP", vbaNum(inp("alphaP")!.value as number), "α_P")] : []),
+        ...(std ? [
+          `' === 표준이율로 한 번 더 - α^{표준}(해약공제 한도) · V^{표준}(결산 적립금) 은 같은 식을 표준이율 i_std 로 계산한 값 ===`,
+          `i_keep = i_rate`, `i_rate = i_std: v_disc = 1# / (1# + i_rate)`,
+          ...(vStd ? [`ReDim ${vStd}(0 To n_term)`] : []),
+          ...procs,
+          ...(env.scalars.get("α^{표준}") && s.scalars.some((x) => x.sym === "α^{표준}") ? [`${env.scalars.get("α^{표준}")} = alpha_S + alpha_P * PfRoundHU(${env.scalars.get("P_base") ?? "0#"}, 5)   ' α_S + α_P·round₅( P_base^{표준} )`] : []),
+          ...(vStd && V ? [`For t = 0 To n_term   ' V^{표준}_t = 표준이율의 V_t`, `    ${vStd}(t) = ${V}(t)`, "Next t"] : []),
+          `i_rate = i_keep: v_disc = 1# / (1# + i_rate)   ' 적용이율로 되돌린다`,
+        ] : []),
         `' === 단계를 차례로 ===`, ...procs, "",
         `' === ${tag} - 결과 ===`,
         `rsUnit(${i}) = ${str(s.unit)}`, `rsName(${i}) = ${str(s.name)}`, `rsN(${i}) = n_term`, `rsM(${i}) = m_pay`, `rsAmt(${i}) = S_amt`,
@@ -376,7 +406,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
   const who = `"계약: " & IIf(PfNum("sex_col", ${sex === "F" ? 2 : 1}) = 2, "여", "남") & " " & x_age & "세"`;
   const contractLine = sav
     ? `${who} & " · 월 기본보험료 " & Format(base_premium, "#,##0") & "원 · 전기납 월납"`
-    : `${who} & " · 가입금액 " & Format(sum_assured, "#,##0") & "원 · 납입주기 k=" & k_freq & " · 납입기간 ${contract.payYears}년"`;
+    : `${who} & " · 가입금액 " & Format(sum_assured, "#,##0") & "원 · 납입주기 k=" & k_freq & " · 납입기간 " & PfNum("pay_years", ${contract.payYears}) & "년"`;
 
   const write = sav ? [
     `ws.Cells(r, 1).Resize(1, 8).Value = Array("예시", "보험기간 n", "N*", "PVB", "P", "위험보험료 (1원당)", "만기환급금(원)", "만기환급률")`,
@@ -423,7 +453,9 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `' 읽는 법: "' ▶ 이름 - 기호 뜻" 다음 줄이 산출방법서의 식, 그 아래가 같은 식을 옮긴 코드다.`,
     `'         s_X(t) 는 가입 후 t 년 지난 해의 값(나이 x + t), k_X 는 한 값, r_X 는 위험률 계열, tb_X 는 위험률 표(연령 → 값).`,
     `'         값은 계약·기초율(「조건」 장)과 위험률 표(「위험률」 장 - LoadRates 가 한 번 읽어 모든 보장이 함께 쓴다)뿐이고 나머지는 모두 식이다.`,
-    `'         보장기간 n 은 가입나이에 따라 달라진다 - 나이를 바꾸려면 앱에서 다시 내려받는다.`,
+    `'         가입나이 · 성별 · 납입기간 · 이율 · 사업비는 「조건」 장의 값을 읽는다 - 보장마다 n · m · α_P 도 그 장의 칸(n_k · m_k · alphaP_k)에서.`,
+    `'         결과 배열은 이 파일의 틀(PF_NMAX 년)까지 - 보장기간이 그보다 길어지면 멈추고 알린다(그때는 앱에서 다시 내려받는다).`,
+    `'         α^{표준} · V^{표준} 은 같은 단계를 표준이율(i_std)로 한 번 더 돌려 얻는다.`,
     BAR,
     `Option Explicit`,
     ``,
@@ -438,7 +470,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     ...dims([...scalars].filter((x) => !extra.has(x)), " As Double"),
     `' === 결과 (보장마다 · 해마다) ===`,
     `Const PF_K As Long = ${K}`,
-    `Const PF_NMAX As Long = ${NMAX}`,
+    `Const PF_NMAX As Long = ${NMAX}   ' 이 파일의 틀 T - 보장기간 n 이 이보다 길면 멈춘다`,
     `Dim rsUnit(1 To ${K}) As String, rsName(1 To ${K}) As String`,
     ...dims(RS1.map((x) => `${x}(1 To ${K})`), " As Double"),
     ...dims(RS2.map((x) => `${x}(1 To ${K}, 0 To ${NMAX})`), " As Double"),
@@ -447,9 +479,13 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `' ■ 실행 - 계산하고 [VBA 결과] 시트에 적는다`,
     BAR,
     `Public Sub LifeCalc_Run()`,
+    `    On Error GoTo Fail   ' 틀을 넘는 보장기간 · 없는 장 - [디버그] 창 대신 알림으로`,
     `    LifeCalc_Compute`,
     `    LifeCalc_Write`,
     `    MsgBox "계산을 마쳤습니다 - [VBA 결과] 시트를 보세요.", vbInformation, "${VBA_MODULE}"`,
+    `    Exit Sub`,
+    `Fail:`,
+    `    MsgBox Err.Description, vbExclamation, "${VBA_MODULE}"`,
     `End Sub`,
     ``,
     ...head(STEPS.basis.name, "basis"),
@@ -626,8 +662,9 @@ export function vbaGuide(base: string): string {
     ``,
     `■ VBA 로 다시 계산하기`,
     `  [개발 도구] → [매크로] → LifeCalc_Run → [실행] (또는 Alt + F8).`,
-    `  [VBA 결과] 시트에 보장마다 10만원당 · 보험료가 나오고, "비교" 열이 "같음" 이면 엑셀 수식과 같다.`,
-    `  VBA 도 「조건」 · 「위험률」 시트의 값을 읽는다 — 시트 값을 바꾸고 다시 실행하면 된다.`,
+    `  [VBA 결과] 시트에 보장마다 10만원당 · 보험료가 나오고, "비교" 열이 "같음" 이면 엑셀 수식과 같다(적립형은 비교 열 없이 예시마다 만기환급금 · 해마다 환급금을 적는다).`,
+    `  VBA 도 「조건」 · 「위험률」 시트의 값을 읽는다 — 가입나이 · 성별 · 납입기간 · 이율 · 사업비를 바꾸면 수식과 VBA 가 함께 따라온다.`,
+    `  보장마다 n · m 은 「조건」 장의 보장 표(n_k · m_k)에서 읽는다. 보장기간이 파일의 틀(줄 수)을 넘으면 매크로가 멈추고 알린다 — 그때는 앱에서 다시 내려받는다.`,
     ``,
   ].join("\r\n");
 }
@@ -637,8 +674,8 @@ export { vbaBytes };
 /** 엑셀 수식 시트 + VBA 모듈을 한 파일(.xlsm)로 — 매크로를 켜면 [개발 도구] → [매크로] → LifeCalc_Run */
 export function calcXlsm(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): { bytes: Uint8Array; warnings: string[] } {
   spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
-  const vba = calcVba(spec, contract, calc);
-  const { sheets, names } = calcBook(spec, calc);
+  const { sheets, names, T } = calcBook(spec, calc);
+  const vba = calcVba(spec, contract, calc, { T });   // 결과 배열의 줄 수 = 엑셀의 틀
   const bin = vbaProject([{ name: VBA_MODULE, code: vba.text }], sheets.length);
   return { bytes: writeXlsx(sheets, names, { vba: bin }), warnings: vba.warnings };
 }

@@ -1,5 +1,6 @@
 import { calcSheets, evalIndex, roundDigits, sheetsByUnit, type CalcContract, type CalcGrid, type CalcSheet, type CalcSheets, type Equation, type Node } from "./calc";
-import { flatRates, rateTable, type MethodSpec } from "./spec";
+import { coverYears, flatRates, rateTable, WHOLE_LIFE_AGE, yearTerm, yearTerms, type MethodSpec } from "./spec";
+import { flowAfter } from "./formulas";
 import { zipStore } from "./docx";
 
 /**
@@ -137,21 +138,21 @@ function seriesLines(col: CalcSheet["cols"][number], c: Ctx): string[] {
 }
 
 /** 2차원 계열(진단 나이 × 경과) → 파이썬 2중 리스트. 위험률 표는 rates 에서 바로, 경과의 식은 s 로 한 칸씩 */
-function gridLines(g: CalcGrid, c: Ctx): string[] {
+function gridLines(g: CalcGrid, c: Ctx, S = String(g.S)): string[] {
   const nm = pyName(g.sym), what = `# ▶ ${nm} — ${g.label} : ${nm}[t][s] = 진단 나이 x + t, 진단 뒤 s 년`;
   if (g.rates) {
     const { cols, ultimate } = g.rates, U = cols.length - 1;
     const after = ultimate ? `rates[${q(ultimate)}].get(x + t + s, 0.0)` : `rates[${q(cols[U])}].get(x + t + s - ${U}, 0.0)`;
     return [what, `# 경과 0 … ${U}년은 경과마다의 표(진단 나이), 그 뒤는 ${ultimate ? `${ultimate}(그때 나이)` : `마지막 표(그때 나이)`}`,
       `${nm}_cols = ${JSON.stringify(cols)}`,
-      `${nm} = [[(rates[${nm}_cols[s]].get(x + t, 0.0) if s <= ${U} else ${after}) for s in range(${g.S})] for t in range(n + 1)]`];
+      `${nm} = [[(rates[${nm}_cols[s]].get(x + t, 0.0) if s <= ${U} else ${after}) for s in range(${S})] for t in range(n + 1)]`];
   }
   const off = (eq: Equation) => Math.round(evalIndex(eq.targets[0].dur!, { s: 0, t: 0, u: 0 }));
   return [what, ...(g.init ? [`# ${g.init.line}`] : []), ...(g.recur ? [`# ${g.recur.line}`] : []),
-    `${nm} = [[0.0] * ${g.S + 1} for t in range(n + 1)]`,
+    `${nm} = [[0.0] * (${S} + 1) for t in range(n + 1)]`,
     `for t in range(n + 1):`,
     ...(g.init ? [`    ${nm}[t][0] = ${toPython(g.init.expr, c)}`] : []),
-    ...(g.recur ? [`    for s in range(${g.S + 1 - off(g.recur)}):`, `        ${nm}[t][s + ${off(g.recur)}] = ${toPython(g.recur.expr, c)}`] : [])];
+    ...(g.recur ? [`    for s in range(${S} + ${1 - off(g.recur)}):`, `        ${nm}[t][s + ${off(g.recur)}] = ${toPython(g.recur.expr, c)}`] : [])];
 }
 
 function scalarLines(sc: CalcSheet["scalars"][number], c: Ctx): string[] {
@@ -216,8 +217,22 @@ export function sheetParts(s: CalcSheet): { rates: Col[]; discount: Col[]; steps
   } };
 }
 
+/**
+ * 기간 규칙 — 조건.csv 의 가입나이 · 납입기간 · 보험기간 · 만기 나이에서 담보마다 n · m · α_P 를 엔진(calc.ts prepare)과 같은 규칙으로 다시 낸다.
+ * 엑셀 「조건」 장(calc-xlsx.ts condSheet)의 pay_years · term_years · 보장 표와 같은 값이다.
+ */
+interface Terms { spec: MethodSpec; age: number; termV?: number; payV: number; rawAP?: number }
+function termsOf(spec: MethodSpec, contract: CalcContract): Terms {
+  const yts = yearTerms(spec);
+  const termV = contract.termYears ?? (yts.length ? yearTerm(spec, contract.payYears) : undefined);
+  // N년 만기에서 고른 납입기간이 후보에 없어 가운데 후보를 잡았으면 전기납 — 납입기간 = 보험기간
+  const payV = termV !== undefined && contract.termYears === undefined && termV !== contract.payYears ? termV : contract.payYears;
+  const e = spec.expenses.find((x) => x.symbol === "α_P");
+  return { spec, age: contract.age, termV, payV, rawAP: e ? e.rate ?? e.times ?? 0 : undefined };
+}
+
 /** 담보 하나의 셀들 — 단계(모듈)마다 한 셀 */
-function benefitCells(s: CalcSheet, bi: number): PyCell[] {
+function benefitCells(s: CalcSheet, bi: number, tm: Terms): PyCell[] {
   const c: Ctx = { series: new Set(s.cols.map((x) => x.sym)), scalars: new Set(s.scalars.map((x) => x.sym)), known: new Set() };
   const { steps } = sheetParts(s);
   // 적용해지율 w 는 위험률 표가 아니라 조건(basis.lapse)에서 온다 — 아래 유지자 단계에서 값으로 둔다
@@ -225,18 +240,43 @@ function benefitCells(s: CalcSheet, bi: number): PyCell[] {
   const input = (name: string) => s.inputs.find((x) => x.name === name);
   const tag = `담보 ${bi + 1}. ${s.name}`;
   const rateName = (sym: string) => s.cols.find((x) => x.sym === sym)?.label ?? sym;
-  const lines = (kind: string) => [...steps[kind].scalars.flatMap((sc) => [...scalarLines(sc, c), ""]), ...steps[kind].cols.flatMap((col) => [...seriesLines(col, c), ""])];
+  // 표준이율 — 해약공제 기준 신계약비 α^{표준} 과 V^{표준} 은 같은 식을 표준이율로 한 번 더 계산한 값(calc.ts buildModel). 표준이율이 없으면 이 계산의 P_base
+  const stdRate = tm.spec.basis.standardInterest !== undefined && !!input("i_std");
+  const stdLines = (sym: string): string[] | null => sym === "α^{표준}"
+    ? [`# ▶ alpha_std — 표준기초율 신계약비`, `# α^{표준} = α_S + α_P·round₅( P_base^{표준} ) — P_base^{표준} 은 ${stdRate ? "표준이율 i_std 로 같은 식을 계산한 값 (위 at_std)" : "이 계산의 P_base (표준이율을 따로 두지 않았다)"}`,
+      `alpha_std = alpha_S + alpha_P * rnd(${stdRate ? 'std["P_base"]' : "P_base"}, 5)`]
+    : sym === "V^{표준}" ? [`# ▶ V_std — 표준기초율 책임준비금`, `# V^{표준}_t — 같은 식(V)을 표준이율 i_std 로 계산한 값 (위 at_std)`, `V_std = std["V"]`] : null;
+  const lines = (kind: string) => [...steps[kind].scalars.flatMap((sc) => [...(stdLines(sc.sym) ?? scalarLines(sc, c)), ""]), ...steps[kind].cols.flatMap((col) => [...(stdLines(col.sym) ?? seriesLines(col, c)), ""])];
+  const b = tm.spec.benefits.find((x) => x.id === s.id), k1 = bi + 1;
+  // 보장기간 n · 납입기간 m · α_P 적용값 — 내려받을 때의 값과 같게 나오는 규칙이면 식으로, 아니면 값으로 둔다
+  const nRule = Math.max(1, Math.min(tm.termV ?? 999, coverYears(b?.endAge, tm.age))) === s.n;
+  const mRule = nRule && Math.min(tm.payV, s.n) === s.m;
+  const ap = input("alphaP")?.value;
+  const apRule = typeof ap === "number" && tm.rawAP !== undefined && (tm.rawAP * Math.min(s.n, 20)) / 20 === ap;
+  const af = b && flowAfter(b), extra = Math.max(af?.death?.years ?? 0, af?.live ? af.live.fixed + af.live.years : 0);
+  const S0 = s.grids?.[0]?.S, sDur = S0 === undefined ? undefined : Math.max(s.n, extra) === S0 ? "S_dur" : String(S0);
   const cell = (kind: string, title: string, body: string[]): PyCell => ({ title: `${tag} — ${title}`, module: `${s.id}:${kind}`, code: [...head(`${STEPS[kind].name} — ${tag}`, kind), ...body].join("\n") });
   const has = (sym: string) => s.cols.some((x) => x.sym === sym);
+  // 표준이율로 유지자 → 보험금 → 보장 → 납입기수 → 보험료 → P_β · V 를 한 번 더 — 함수 안의 이름은 함수 밖의 값을 바꾸지 않는다
+  const stdChain = () => {
+    const pb = steps.res.scalars.find((x) => x.sym === "P_β"), V = steps.res.cols.find((x) => x.sym === "V");
+    const body = [...(sDur === "S_dur" ? [`S_dur = max(n, ${extra})`] : []), ...(s.grids ?? []).flatMap((g) => gridLines(g, c, sDur)),
+      ...["surv", "ben", "cover", "pay", "prem"].flatMap(lines), ...(pb ? scalarLines(pb, c) : []), ...(V ? seriesLines(V, c) : [])];
+    return [`# ▶ 표준이율로 한 번 더 — 해약공제 기준 신계약비 α^{표준}${has("V^{표준}") ? " 과 결산 적립금의 V^{표준}" : ""} 은 같은 식을 표준이율 i_std 로 계산한 값이다`,
+      `def at_std():`, `    i = i_std`, `    v = 1 / (1 + i)   # 표준이율의 현가율`, ...body.map((l) => (l ? `    ${l}` : "")), `    return locals()`,
+      `std = at_std()   # std["P_base"] · std["V"] — 표준이율로 낸 값`, ""];
+  };
   const cells: PyCell[] = [];
   cells.push(cell("cond", "조건과 위험률 계열", [
     `# ── ${tag} (유지자: ${s.group}) ──`,
     `# 담보 하나를 독립된 소형 상품으로 본다 — 보장기간 n 과 납입기간 m 은 이 담보의 것`,
-    `n = ${s.n}          # 보장기간(년) = min(보험기간, ${input("n_term")?.note ?? ""})`,
-    `m = ${s.m}          # 납입기간(년) = min(납입기간, n)`,
+    `# 보장기간 n · 납입기간 m 은 계약·기초율 셀(조건.csv)의 가입나이 x · 만기 나이 end_age_${k1}${tm.termV !== undefined ? " · 보험기간 term_years" : ""} · 납입기간 pay_years 에서 다시 센다`,
+    nRule ? `n = max(1, ${tm.termV !== undefined ? `min(term_years, cover_years(end_age_${k1}, x))` : `cover_years(end_age_${k1}, x)`})   # 보장기간(년) — 지금 ${s.n}년 (${(input("n_term")?.note ?? "").replace(/^년 — /, "")})`
+      : `n = ${s.n}          # 보장기간(년) — 내려받을 때의 값 (${(input("n_term")?.note ?? "").replace(/^년 — /, "")})`,
+    mRule ? `m = min(pay_years, n)   # 납입기간(년) = min(납입기간, n) — 지금 ${s.m}년` : `m = ${s.m}          # 납입기간(년) — 내려받을 때의 값`,
     `S_mult = ${s.multiple ?? "None"}   # 보장금액 배수 (${s.base ? "보험료 대비" : "가입금액 대비"})`,
-    `S_amt = ${s.multiple !== undefined && !s.base ? "sum_assured * S_mult" : String(s.amount)}   # 보장금액(원)${s.base ? " — 이 계약 단위 정액 보장의 1회 보험료 합 × 배수" : ""}`,
-    `alpha_P = ${input("alphaP")?.value ?? 0}   # α_P 적용값 — 보장기간이 20년보다 짧으면 × n/20`,
+    `S_amt = ${s.multiple !== undefined && !s.base ? "sum_assured * S_mult" : s.multiple !== undefined ? `S_mult * sum(r["premium"] for r in results if r["unit"] == ${q(s.unit)} and not r["base"])` : String(s.amount)}   # 보장금액(원)${s.base ? " — 이 계약 단위 정액 보장의 1회 보험료 합 × 배수 (정액 보장을 먼저 계산한다)" : ""}`,
+    apRule ? `alpha_P = alpha_P_raw * min(n, 20) / 20   # α_P 적용값 — 보장기간이 20년보다 짧으면 × n/20` : `alpha_P = ${ap ?? 0}   # α_P 적용값 — 보장기간이 20년보다 짧으면 × n/20`,
     ...(s.inputs.some((x) => x.label === "면책·삭감") ? [`# 면책·삭감: ${s.inputs.find((x) => x.label === "면책·삭감")?.value ?? ""} — 보장금액의 배수 S 에 반영된다`] : []),
     "",
     `# 위험률 계열 — 표에서 이 담보의 기간만큼 잘라 온다 (자리 t = 0 … n, 나이 x + t). 표에 없는 나이는 0`,
@@ -250,13 +290,14 @@ function benefitCells(s: CalcSheet, bi: number): PyCell[] {
   const w = s.cols.find((x) => x.sym === "w");
   cells.push(cell("surv", "유지자", [
     `# 이 담보의 유지자: ${s.group}`,
-    ...(w ? [`w = ${JSON.stringify(w.values)}   # 적용해지율 (납입기간 중)`] : []),
+    ...(w ? [w.values.every((v, t) => v === (t < s.m ? w.values[0] : 0)) ? `w = [${w.values[0]} if t < m else 0 for t in range(n + 1)]   # 적용해지율 — 납입기간 중에만` : `w = ${JSON.stringify(w.values)}   # 적용해지율 (납입기간 중)`] : []),
     ...lines("surv"),
     ...(has("l") ? [`print("t, 나이, 유지자수 l (처음 5줄)")`, `for t in range(min(5, n + 1)): print(t, x + t, round(l[t], 2))`] : []),
     ...(has("D") && has("N") ? [`print(f"D[0]={D[0]:,.4f}  N[0]={N[0]:,.2f}")`] : []),
   ]));
   cells.push(cell("ben", "보험금", [
-    ...(s.grids ?? []).flatMap((g) => [...gridLines(g, c), ""]),
+    ...(sDur === "S_dur" ? [`S_dur = max(n, ${extra})   # 진단 뒤 경과 칸 수 — 보장기간 n 과 발생 뒤 보장 기간 가운데 긴 것`, ""] : []),
+    ...(s.grids ?? []).flatMap((g) => [...gridLines(g, c, sDur), ""]),
     ...lines("ben"),
     ...(has("d") ? [`print("t, 나이, 지급자수 d (처음 5줄)")`, `for t in range(min(5, n + 1)): print(t, x + t, round(d[t], 4))`] : []),
     ...(has("M") ? [`print(f"M[0]={M[0]:,.4f}")`] : []),
@@ -271,13 +312,14 @@ function benefitCells(s: CalcSheet, bi: number): PyCell[] {
     `premium = math.floor(G_100k * S_amt / 1000000 + 1e-9) * 10`,
     `# 이 셀만 다시 실행해도 같은 보장이 두 번 더해지지 않게 — 앞서 적은 것을 지우고 다시 적는다`,
     `results[:] = [r for r in results if r["id"] != ${q(s.id)}]`,
-    `results.append({"id": ${q(s.id)}, "name": ${q(s.name)}, "unit": ${q(s.unit)}, "n": n, "m": m, "Nstar": Nstar, "PVB": PVB, "P": P, "G1": G1, "per100k": G_100k, "premium": premium})`,
+    `results.append({"id": ${q(s.id)}, "name": ${q(s.name)}, "unit": ${q(s.unit)}, "base": ${s.base ? "True" : "False"}, "n": n, "m": m, "Nstar": Nstar, "PVB": PVB, "P": P, "G1": G1, "per100k": G_100k, "premium": premium})`,
     `# 앱 · 엑셀과 맞대어 볼 값을 적어 둔다`,
     `compare.update({${[...cmp.map((sym) => `${q(`${s.id}.${sym}`)}: ${pyName(sym)}`), `${q(`${s.id}.prem`)}: premium`].join(", ")}})`,
     `print(f"N*={Nstar:,.2f}  PVB={PVB:,.4f}  P={P:.10f}  G={G:.10f}  G₁={G1:.6f}  10만원당={G_100k:,.0f}원  담보 보험료={premium:,.0f}원")`,
   ]));
   if (steps.res.cols.length) cells.push(cell("res", "책임준비금·해지환급금", [
     `# 준비금 산출용 순보험료 P_β → 연말 책임준비금 V → 해약공제 → 해지환급금 W → 환급률`,
+    ...(stdRate && (has("V^{표준}") || s.scalars.some((x) => x.sym === "α^{표준}")) ? stdChain() : []),
     ...lines("res"),
     // 식으로 세우지 못한 열(경고)이 있으면 그 열을 찍지 않는다 — 없는 이름을 찍다 멈추면 뒤의 합계까지 돌지 않는다
     ...(has("V^{10만}") && has("W") && has("환급률") ? [
@@ -285,6 +327,8 @@ function benefitCells(s: CalcSheet, bi: number): PyCell[] {
       `for t in (1, 3, 5, 10, 20, 30):`,
       `    if t <= n: print(t, V_100k[t], round(W[t] * 100000), f"{refund_rate[t]:.1%}")`,
     ] : [`print("준비금·환급금의 일부 열을 식으로 세우지 못해 표를 찍지 않는다 — 2·3장의 식을 확인한다")`]),
+    ...(has("V") && has("W") ? [`# 해마다의 책임준비금 V · 해지환급금 W (1원당)도 결과에 적어 둔다 — 앱의 계산 표와 맞대어 본다`,
+      `for r in results:`, `    if r["id"] == ${q(s.id)}: r["V"], r["W"] = V, W`] : []),
   ]));
   return cells;
 }
@@ -305,6 +349,8 @@ const HELPERS = [
   `def rnd(x, d=0):  # 반올림 — .5 는 올린다(엑셀 ROUND 와 같다. 파이썬 round() 는 짝수로 가서 162.5 → 162 가 된다)`,
   `    p = 10 ** d`,
   `    return math.floor(x * p + 0.5) / p if d else float(math.floor(x + 0.5))`,
+  `def cover_years(end_age, x):  # 보장기간(년) = 만기 나이 − 가입나이 ("100세 만기"는 99세까지). 110세 이상은 종신 — 표 끝 나이의 해까지(+ 1)`,
+  `    return max(1, end_age + 1 - x if end_age >= ${WHOLE_LIFE_AGE} else end_age - x)`,
 ];
 
 /** 지금 조건·계약의 계산을 파이썬 셀로 — 산출 단계(모듈)마다 한 셀. 첫 셀이 공통 입력, 마지막 셀이 합계와 견줄 값 */
@@ -315,6 +361,7 @@ export function calcPython(spec: MethodSpec, contract: CalcContract, calc: CalcS
   const first = calc.sheets[0];
   const sex = contract.sex === "F" ? "F" : "M";
   const input = (name: string) => first?.inputs.find((x) => x.name === name);
+  const tm = termsOf(spec, contract);
   const usedRates = new Set(calc.sheets.flatMap((s) => [...s.cols.filter((x) => x.kind === "rate" && x.sym !== "w").map((x) => x.label),
     ...(s.grids ?? []).flatMap((g) => (g.rates ? [...g.rates.cols, ...(g.rates.ultimate ? [g.rates.ultimate] : [])] : []))]));
   const tables = spec.rates.filter((r) => usedRates.has(r.name)).map((r) => {
@@ -333,6 +380,10 @@ export function calcPython(spec: MethodSpec, contract: CalcContract, calc: CalcS
     `sex = ${q(sex === "F" ? "여" : "남")}`,
     `sum_assured = ${contract.sumAssured ?? 1e8}   # 보험가입금액(원) — 담보 보장금액 = 가입금액 × 배수`,
     `k = ${contract.freq}            # 납입주기별 계수 (연 납입횟수: 월납 12 · 3개월납 4 · 6개월납 2 · 연납 1)`,
+    `pay_years = ${tm.payV}   # 납입기간(년) — 담보마다 m = min(납입기간, n)`,
+    ...(tm.termV !== undefined ? [`term_years = ${tm.termV}   # 보험기간(년 — N년 만기) — 담보마다 n = min(이 값, 만기 나이까지의 해 수)`] : []),
+    ...calc.sheets.map((s, bi) => (s.error ? "" : `end_age_${bi + 1} = ${spec.benefits.find((b) => b.id === s.id)?.endAge ?? WHOLE_LIFE_AGE}   # 담보 ${bi + 1}. ${s.name} — 만기 나이 (${WHOLE_LIFE_AGE} 이상 = 종신)`)).filter(Boolean),
+    ...(tm.rawAP !== undefined && input("alphaP") ? [`alpha_P_raw = ${tm.rawAP}   # α_P 원래 값 — 담보마다 × min(n, 20)/20`] : []),
     `i = ${input("i_rate")?.value ?? 0}        # 적용이율`,
     `v = 1 / (1 + i)   # 현가율 — 1년 뒤의 1원을 지금 가치로`,
     ...(input("i_std") ? [`i_std = ${input("i_std")!.value}   # 표준이율 — 해약공제 기준 신계약비의 표준기초율 값에`] : []),
@@ -349,7 +400,7 @@ export function calcPython(spec: MethodSpec, contract: CalcContract, calc: CalcS
     `rates = {`, ...tables, `}`,
     `print("위험률:", ", ".join(f"{k}({len(v)}행)" for k, v in rates.items()))`,
   ].join("\n") }];
-  calc.sheets.forEach((s, bi) => { if (!s.error) cells.push(...benefitCells(s, bi)); });
+  calc.sheets.forEach((s, bi) => { if (!s.error) cells.push(...benefitCells(s, bi, tm)); });
   cells.push({ title: "합계", module: "total", code: [
     ...head(STEPS.total.name, "total"),
     `print("── 엑셀과 견줄 값 (보장마다) ──")`,
@@ -378,6 +429,8 @@ function savingsPython(spec: MethodSpec, contract: CalcContract, sheets: CalcShe
   const first = sheets[0];
   const input = (name: string) => first?.inputs.find((x) => x.name === name)?.value;
   const sex = contract.sex === "F" ? "F" : "M";
+  // 보장금액이 기본보험료의 배수면 식으로 — 기본보험료(G)를 고치면 따라온다
+  const b0 = spec.benefits[0], sWon = b0?.base === "premium" && b0.multiple !== undefined && b0.multiple * Number(input("base_premium")) === input("S_won") ? b0.multiple : undefined;
   const tables = spec.rates.map((r) => {
     const t = rateTable(r, sex);
     return `    ${q(r.name)}: {${t ? t.ages.map((a, i) => `${a}: ${t.values[i]}`).join(", ") : ""}},   # ${r.source ?? ""}`;
@@ -392,17 +445,19 @@ function savingsPython(spec: MethodSpec, contract: CalcContract, sheets: CalcShe
     `x = ${contract.age}            # 가입나이`,
     `sex = ${q(sex === "F" ? "여" : "남")}`,
     `G = ${input("base_premium") ?? 300000}   # 월 기본보험료(원)`,
-    `n = ${first?.n ?? 10}            # 보험기간(년) — 전기납 월납`,
-    `m = n             # 납입기간 = 보험기간`,
-    `k = 12            # 월납`,
+    `term_years = ${first?.n ?? 10}   # 보험기간(년) — 가입 조건의 N년 만기 가운데. 전기납 월납`,
+    `k = 12            # 월납 — 적립형은 월납(12) 고정`,
     `i = ${input("i_rate") ?? 0}        # 보장부분 확정이율 — 유지자·보험금 기수의 현가(위험보험료)`,
     `v = 1 / (1 + i)   # 현가율`,
-    `S_won = ${input("S_won") ?? 0}   # 보장금액(원) — 위험보험료를 내는 보장`,
+    ...(sWon ? [] : [`S_won = ${input("S_won") ?? 0}   # 보장금액(원) — 위험보험료를 내는 보장`]),
     `alpha = ${input("alpha") ?? 0}   # α 계약체결비용 (기본보험료 대비, 매월)`,
     `alpha_p = ${input("alphaPrime") ?? 0}   # α′ 계약체결비용 (그 뒤)`,
     `beta = ${input("beta") ?? 0}   # β 계약관리비용`,
     `results = {}      # 예시마다 해마다의 환급금(원)`,
     `compare = {}      # 앱 · 엑셀과 맞대어 볼 값`,
+    `n = term_years    # 보험기간(년)`,
+    `m = n             # 납입기간 = 보험기간 (전기납)`,
+    ...(sWon ? [`S_won = ${sWon} * G   # 보장금액(원) — 기본보험료의 ${sWon}배 (위험보험료를 내는 보장)`] : []),
     `print(f"계약: {sex} {x}세 · 월 기본보험료 {G:,.0f}원 · {n}년 만기(전기납)")`,
   ].join("\n") }, { title: "위험률 표", module: "rates", code: [
     ...head(STEPS.rates.name, "rates"),
@@ -492,7 +547,7 @@ export function pythonBundle(spec: MethodSpec, contract: CalcContract, base: str
         if (m) inputs.push([m[1], m[2].startsWith('"') ? JSON.parse(m[2]) : m[2], m[3] ?? ""]);
       }
       const at = lines.findIndex((l) => l.startsWith("results = "));
-      lines.splice(at, 0, ...LOAD_INPUTS, ...(lines.some((l) => l.startsWith("m = n")) ? ["m = n"] : []), "");
+      lines.splice(at, 0, ...LOAD_INPUTS, "");
       return { ...c, code: lines.join("\n") };
     }
     if (c.module === "rates") {
@@ -519,7 +574,7 @@ export function pythonBundle(spec: MethodSpec, contract: CalcContract, base: str
     ``,
     `■ 들어 있는 것 (모두 같은 폴더에 둔다)`,
     `  ${base}_일괄산출.py  산출방법서의 식을 옮긴 스크립트 — 단계마다 주석`,
-    `  조건.csv           계약·기초율 (가입나이 x · 성별 sex · 가입금액 · 납입주기 k · 이율 i · 사업비 …)`,
+    `  조건.csv           계약·기초율 (가입나이 x · 성별 sex · 가입금액 · 납입주기 k · 납입기간 pay_years · 보험기간 · 만기 나이 · 이율 i · 사업비 …)`,
     `  위험률.csv         산출방법서에 쓴 위험률 (연령 × 남·여)`,
     ``,
     `■ 돌리는 법`,
@@ -528,7 +583,17 @@ export function pythonBundle(spec: MethodSpec, contract: CalcContract, base: str
     ``,
     `■ 값을 바꾸려면`,
     `  조건.csv · 위험률.csv 를 엑셀이나 메모장으로 열어 "값" 칸만 고치고 저장한다(엑셀은 "CSV UTF-8").`,
-    `  성별은 sex 줄에 "남" 또는 "여". 보험기간·납입기간은 스크립트의 담보 셀(n · m)에 있다.`,
+    `  성별은 sex 줄에 "남" 또는 "여".`,
+    `  기간도 조건.csv 에서 고친다 — 스크립트가 담보마다 엔진과 같은 규칙으로 다시 센다:`,
+    ...(spec.savings ? [
+      `    보험기간 n = term_years (전기납 월납 — 납입기간 = 보험기간)`,
+    ] : [
+      `    보장기간 n = 만기 나이(end_age_1, end_age_2 …) − 가입나이 x   ("100세 만기"는 99세까지. 110 이상은 종신 — 만기 나이 + 1 − x)`,
+      ...(yearTerms(spec).length ? [`              N년 만기 상품은 보험기간 term_years 와 그 값 가운데 짧은 것`] : []),
+      `    납입기간 m = pay_years 와 n 가운데 짧은 것`,
+      ...(inputs.some((r) => r[0] === "alpha_P_raw") ? [`    α_P 적용값 = alpha_P_raw × min(n, 20) / 20`] : []),
+      ...(inputs.some((r) => r[0] === "i_std") ? [`    표준기초율 신계약비 α^{표준} · 책임준비금 V^{표준} 은 표준이율 i_std 로 같은 식을 한 번 더 계산한다`] : []),
+    ]),
     ``,
   ].join("\r\n");
   return zipStore([

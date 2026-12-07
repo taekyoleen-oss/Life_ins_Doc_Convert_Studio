@@ -357,13 +357,20 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const xlBuf = fs.readFileSync(await xlsmDl.path()), xlsmFiles = unzipStored(xlBuf);
   const xlsmCt = (xlsmFiles["[Content_Types].xml"] || Buffer.alloc(0)).toString("utf8");
   const xlsmWb = (xlsmFiles["xl/workbook.xml"] || Buffer.alloc(0)).toString("utf8");
-  ok("[엑셀/VBA 내려받기] → .xlsm 하나에 VBA 프로젝트 · 장 차례 조건 → 위험률 → 주계약", xlsmDl.suggestedFilename().endsWith("_보험료계산.xlsm") && !!xlsmFiles["xl/vbaProject.bin"] && xlsmCt.includes("macroEnabled")
-    && /<sheet name="조건"[^>]*\/>\s*<sheet name="위험률"/.test(xlsmWb), `${xlsmDl.suggestedFilename()} [${Object.keys(xlsmFiles).length}개]`);
+  ok("[엑셀/VBA 내려받기] → .xlsm 하나에 VBA 프로젝트 · 장 차례 조건 → 위험률 → 주계약 → 주계약 (표준이율)", xlsmDl.suggestedFilename().endsWith("_보험료계산.xlsm") && !!xlsmFiles["xl/vbaProject.bin"] && xlsmCt.includes("macroEnabled")
+    && /<sheet name="조건"[^>]*\/>\s*<sheet name="위험률"[^>]*\/>\s*<sheet name="주계약"[^>]*\/>\s*<sheet name="주계약 \(표준이율\)"/.test(xlsmWb), `${xlsmDl.suggestedFilename()} [${Object.keys(xlsmFiles).length}개]`);
+  // 엑셀이 「조건」을 따라온다 — 보장마다 n · m · α_P 가 「조건」 장의 이름이고, 틀(줄 수)을 넘으면 알리는 칸이 있다
+  const xlsmCond = (xlsmFiles["xl/worksheets/sheet1.xml"] || Buffer.alloc(0)).toString("utf8");
+  ok("엑셀 「조건」 장: 보장마다 이름 n_k · m_k · alphaP_k 와 납입기간 pay_years · '틀 확인' 칸(틀 안 / 틀 밖)", ["n_1", "m_1", "alphaP_1", "n_2", "pay_years"].every((n) => xlsmWb.includes(`<definedName name="${n}">'조건'!`))
+    && /틀 확인 \(t = 0 ~ \d+\)/.test(xlsmCond) && xlsmCond.includes("틀 안") && xlsmCond.includes("틀 밖"), (xlsmCond.match(/틀 확인 \(t = 0 ~ \d+\)/) || [""])[0]);
   const [pyZipDl] = await Promise.all([p.waitForEvent("download"), p.click(`${FLOW} button:has-text('파이썬 내려받기')`)]);
   const pyZipFiles = unzipStored(fs.readFileSync(await pyZipDl.path()));
   const pyName = Object.keys(pyZipFiles).find((n) => n.endsWith(".py")) || "", pyText = (pyZipFiles[pyName] || Buffer.alloc(0)).toString("utf8");
   ok("[파이썬 내려받기] → .zip 에 단계마다 주석 단 스크립트 · 조건.csv · 위험률.csv · 읽어보기", pyZipDl.suggestedFilename().endsWith("_파이썬.zip") && (pyText.match(/^# /gm) || []).length >= 30 && pyText.includes("COMPARE")
     && ["조건.csv", "위험률.csv"].every((n) => n in pyZipFiles), Object.keys(pyZipFiles).join(", "));
+  const pyCond = (pyZipFiles["조건.csv"] || Buffer.alloc(0)).toString("utf8");
+  ok("파이썬 묶음의 조건.csv 에 기간 줄 — pay_years · end_age_1 · alpha_P_raw (고치면 스크립트가 n · m 을 다시 센다)", ["pay_years", "end_age_1", "end_age_2", "alpha_P_raw"].every((k) => new RegExp(`^${k},`, "m").test(pyCond)) && pyText.includes("def at_std()"),
+    (pyCond.match(/^(pay_years|end_age_\d+),.*$/gm) || []).join(" / "));
   // 앱이 만든 엑셀에는 수식만 있다 — 그대로 올리면 "엑셀에서 한 번 열어 저장" 하라고 알린다(틀린 값으로 견주지 않는다)
   await p.setInputFiles(`${FLOW} input[aria-label='엑셀 계산 파일']`, { name: "수식만.xlsm", mimeType: "application/vnd.ms-excel.sheet.macroEnabled.12", buffer: xlBuf });
   await p.waitForTimeout(600);
@@ -1160,6 +1167,18 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("생활비암보험 B02: 생존보장 매년 → 산출방법서 \"매년 10%\" · 보험료가 싸지고, [빼기] → 사망보장 칸이 숨는다",
     lcDoc3.includes("매년 10%") && lcYear < lcBefore && (await lc.locator(af("사망보장 배수")).count()) === 0,
     `${lcBefore} → ${lcYear} · 매년 ${lcDoc3.includes("매년 10%")}`);
+  // 엑셀 — 발생후 보장의 2차원 계산은 「발생후1」 장의 수식 (값 칸이 아니다)
+  await lc.click("header > button:has-text('보험료 계산')");
+  const LCF = "[role=dialog][aria-label='산출 흐름']";
+  await lc.waitForSelector(LCF);
+  const [lcDl] = await Promise.all([lc.waitForEvent("download"), lc.click(`${LCF} button:has-text('엑셀/VBA 내려받기')`)]);
+  const lcX = unzipStored(fs.readFileSync(await lcDl.path())), lcWb = (lcX["xl/workbook.xml"] || Buffer.alloc(0)).toString("utf8");
+  const lcMain = (lcX["xl/worksheets/sheet3.xml"] || Buffer.alloc(0)).toString("utf8");
+  await lc.click(`${LCF} button:has-text('앱 · 파이썬 · 엑셀 비교')`);
+  await lc.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes("지금 내려받는 엑셀") && !document.querySelector(sel).textContent.includes("계산 중"), `${LCF} .flow-side`, { timeout: 15000 }).catch(() => {});
+  const lcSide = (await lc.textContent(`${LCF} .flow-side`)).replace(/\s+/g, " ");
+  ok("생활비암보험 엑셀: 「발생후1」 장이 있고 주계약 장의 수식이 그 장을 가리키며, 비교 표의 엑셀 값이 앱과 같다",
+    /<sheet name="발생후1"/.test(lcWb) && lcMain.includes("발생후1") && lcSide.includes("지금 내려받는 엑셀") && !lcSide.includes("어긋"), (lcWb.match(/<sheet name="[^"]*"/g) || []).join(" "));
   await lc.close();
 
   // 23) 리필종신보험 — 강의 「보장별」 순서: 발생자수 → 일시금 · 발생후 사망(리필) + 함께 묶는 사망 급부 둘, 카드 B02 에서 더하고 빼기

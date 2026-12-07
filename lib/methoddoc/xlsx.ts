@@ -9,7 +9,7 @@ import { zipStore } from "./docx";
  */
 
 /** 칸 꾸밈 — title 제목 · head 표 머리(색) · sub 묶음 머리 · key 항목 이름 · box 값 · name 엑셀 이름 · res 결과 · note 설명 */
-export type XStyle = "title" | "head" | "sub" | "key" | "box" | "name" | "res" | "note";
+export type XStyle = "title" | "head" | "sub" | "key" | "box" | "name" | "res" | "note" | "stale";
 export type XCell = number | string | null
   | { f: string; fmt?: number; st?: XStyle }
   | { v: number; fmt?: number; st?: XStyle }
@@ -59,6 +59,8 @@ const FORMATS = ["General", "0", "#,##0.00", "0.00000000", "#,##0", "0.000%"];
 const STYLES: Record<XStyle, [number, number, number, boolean]> = {
   title: [3, 0, 0, false], head: [2, 2, 1, true], sub: [1, 3, 1, false], key: [0, 4, 1, false],
   box: [0, 0, 1, false], name: [4, 0, 1, false], res: [1, 5, 1, false], note: [5, 0, 0, false],
+  // 값으로 남은 칸(계약을 바꾸면 따라오지 않는 칸) — 기울인 회색 글자 · 회색 바탕
+  stale: [5, 6, 1, false],
 };
 const STYLE_KEYS = Object.keys(STYLES) as XStyle[];
 const styleId = (st: XStyle | undefined, fmt = 0) => (st ? STYLE_KEYS.indexOf(st) + 1 : 0) * FORMATS.length + fmt;
@@ -68,7 +70,7 @@ function stylesXml(): string {
     `<font>${b ? "<b/>" : ""}${i ? "<i/>" : ""}<sz val="${sz}"/><color rgb="FF${color}"/><name val="${name}"/></font>`;
   const fonts = [font(false, "000000"), font(true, "000000"), font(true, "FFFFFF"), font(true, "1F3A56", 14), font(false, "1F5F99", 10, "Consolas"), font(false, "5B6B7A", 10, "맑은 고딕", true)];
   const solid = (c: string) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
-  const fills = [`<fill><patternFill patternType="none"/></fill>`, `<fill><patternFill patternType="gray125"/></fill>`, solid("4A90C2"), solid("DCEAF5"), solid("F3F7FB"), solid("FFF2CC")];
+  const fills = [`<fill><patternFill patternType="none"/></fill>`, `<fill><patternFill patternType="gray125"/></fill>`, solid("4A90C2"), solid("DCEAF5"), solid("F3F7FB"), solid("FFF2CC"), solid("EDEDED")];
   const line = (s: string) => `<${s} style="thin"><color rgb="FFBFD0E0"/></${s}>`;
   const borders = [`<border><left/><right/><top/><bottom/><diagonal/></border>`, `<border>${line("left")}${line("right")}${line("top")}${line("bottom")}<diagonal/></border>`];
   const xfs: string[] = [];

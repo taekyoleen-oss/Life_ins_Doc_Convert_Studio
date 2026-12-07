@@ -67,3 +67,6 @@ public/standards/
 .scratch*.txt
 .server-*.txt
 _workspace/
+
+# 실제 Excel 확인 출력 (tests/calc-xlsx-com.test.ts)
+.xlcom/
