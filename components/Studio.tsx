@@ -760,6 +760,10 @@ export default function Studio() {
     <div className="flex h-screen flex-col">
       {/* ── 머리 ── */}
       <header className="no-print z-10 flex items-center gap-2 border-b border-border bg-white/95 px-4 py-2 shadow-[0_1px_0_#0000000a] backdrop-blur">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/15-mascot-liger-face.svg" alt="라거" title="tkLeen 라거" className="h-8 w-8" />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/01-primary-transparent.svg" alt="tkLeen" title="tkLeen" className="-ml-1 h-7 w-7" />
         <h1 className="mr-1 font-title text-lg font-bold tracking-tight text-foreground">Life_ins_Doc_Convert_<span className="text-primary">Studio</span></h1>
         <span className="mr-auto hidden text-xs text-muted-foreground lg:inline">산출방법서 ↔ 조건</span>
         <div className="seg" role="group" aria-label="보기">
