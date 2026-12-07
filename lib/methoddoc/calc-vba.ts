@@ -1,4 +1,4 @@
-import { calcSheets, roundDigits, sheetsByUnit, type CalcContract, type CalcSheet, type CalcSheets, type Node } from "./calc";
+import { calcSheets, evalIndex, roundDigits, sheetsByUnit, type CalcContract, type CalcGrid, type CalcSheet, type CalcSheets, type Node } from "./calc";
 import { STEPS, pyName, sheetParts } from "./calc-py";
 import { calcBook } from "./calc-xlsx";
 import { writeXlsx } from "./xlsx";
@@ -39,7 +39,7 @@ const ENGINE_VARS = ["x_age", "sum_assured", "k_freq", "i_rate", "v_disc", "i_st
   "alpha_S", "alpha_P", "beta_S", "beta_G", "beta_prime", "gamma", "alpha", "beta", "alpha_prime", "j_pub", "S_won", "base_premium"];
 const RS1 = ["rsN", "rsM", "rsAmt", "rsNstar", "rsPVB", "rsP", "rsG1", "rsPer100k", "rsPrem", "rsPrisk", "rsMat", "rsMatRatio"];
 const RS2 = ["rsV", "rsW", "rsRatio", "rsAV", "rsPaid"];
-const HELPERS = ["PfDiv", "PfEq", "PfLe", "PfGe", "PfLt", "PfGt", "PfMin2", "PfMax2", "PfIf", "PfRoundHU", "PfIdx", "PfAt", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol"];
+const HELPERS = ["PfDiv", "PfEq", "PfLe", "PfGe", "PfLt", "PfGt", "PfMin2", "PfMax2", "PfIf", "PfRoundHU", "PfIdx", "PfAt", "PfAt2", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol"];
 
 // ── 이름 ─────────────────────────────────────────────────────────────────────
 /** 파이썬 이름에 남은 한글 → 영문 (VBA 이름은 영문이라야 어느 PC 에서나 읽힌다) */
@@ -147,6 +147,7 @@ function vb(node: Node, c: Cx): string {
       const arr = e.series.get(name);
       if (!arr) { e.warn(`계열 ${name}`); return "0#"; }
       const ix = node.idx;
+      if (node.dur) return `PfAt2(${arr}, ${hoist(vb(ix, c), c)}, ${hoist(vb(node.dur, c), c)})`;   // 2차원 — (진단 자리 t, 경과 s)
       if (c.ser && ix.t === "ref" && ix.name === "t" && !ix.idx && !c.sums.has("t")) return `${arr}(t)`;
       return `PfAt(${arr}, ${hoist(vb(ix, c), c)})`;
     }
@@ -156,7 +157,7 @@ function vb(node: Node, c: Cx): string {
 /** 식이 부르는 이름 전부 */
 function refsOf(node: Node | undefined, out: string[] = []): string[] {
   if (!node) return out;
-  if (node.t === "ref") { if (node.name !== "CSV") out.push(node.name); refsOf(node.idx, out); }   // CSV 는 0 으로 옮긴다(vb)
+  if (node.t === "ref") { if (node.name !== "CSV") out.push(node.name); refsOf(node.idx, out); refsOf(node.dur, out); }   // CSV 는 0 으로 옮긴다(vb)
   else if (node.t === "bin") { refsOf(node.a, out); refsOf(node.b, out); }
   else if (node.t === "neg") refsOf(node.a, out);
   else if (node.t === "call") node.args.forEach((x) => refsOf(x, out));
@@ -211,6 +212,11 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     if (!r || !(rateTable(r, "M")?.ages.length || rateTable(r, "F")?.ages.length)) continue;   // 「위험률」 장에 실리는 것(calc-xlsx rateSheet)과 같은 조건
     tableOf.set(col.label, { id: r.id, tb: names.get(`tb:${r.id}`, `tb_${ascii(r.id)}`), source: r.source ?? "" });
   }
+  // 2차원 계열이 바로 읽는 위험률(경과마다의 발생후 사망률 · 그 뒤의 사망률)
+  for (const s of sheets) for (const g of s.grids ?? []) for (const name of g.rates ? [...g.rates.cols, ...(g.rates.ultimate ? [g.rates.ultimate] : [])] : []) {
+    const r = spec.rates.find((x) => x.name === name);
+    if (r && !tableOf.has(name)) tableOf.set(name, { id: r.id, tb: names.get(`tb:${r.id}`, `tb_${ascii(r.id)}`), source: r.source ?? "" });
+  }
 
   const subs: string[] = [];
   const calls: string[] = [];
@@ -240,6 +246,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     const i = si + 1, tag = `담보 ${i}. ${s.name}`;
     const env: Env = { series: new Map(), scalars: new Map(), extra, warn: (m) => { if (!warnings.includes(`${s.name}: ${m}`)) warnings.push(`${s.name}: ${m}`); } };
     for (const col of s.cols) { const nm = names.get(`a:${col.sym}`, `${col.kind === "rate" ? "r" : "s"}_${ascii(col.sym)}`); env.series.set(col.sym, nm); arrays.add(nm); }
+    for (const g of s.grids ?? []) { const nm = names.get(`a:${g.sym}`, `g_${ascii(g.sym)}`); env.series.set(g.sym, nm); arrays.add(nm); }
     for (const sc of [...s.scalars.map((x) => x.sym), "G₁", "G_10만"]) { const nm = names.get(`k:${sc}`, `k_${ascii(sc)}`); env.scalars.set(sc, nm); scalars.add(nm); }
     const colBlock = (col: Col): Block => {
       const nm = env.series.get(col.sym)!;
@@ -259,6 +266,26 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
       const c: Cx = { env, ser: false, sums: new Map(), pre: [], locals: [], ctr };
       const expr = vb(sc.eq.expr, c);
       return { lines: [...top, ...c.pre, `${nm} = ${expr}`], locals: c.locals };
+    };
+    /** 2차원 계열 — (진단 자리 t, 경과 s). 위험률 표는 경과마다 그 표에서, 경과의 식은 s 로 한 칸씩 */
+    const gridBlock = (g: CalcGrid): Block => {
+      const nm = env.series.get(g.sym)!, sv = `sv${++ctr.n}`;
+      const top = [`' ▶ ${nm} - ${g.sym} ${g.label} : ${nm}(t, s) = 진단 나이 x + t, 진단 뒤 s 년`];
+      if (g.rates) {
+        const { cols, ultimate } = g.rates, U = cols.length - 1, tb = (name: string) => tableOf.get(name)?.tb;
+        if (cols.some((x) => !tb(x)) || (ultimate && !tb(ultimate))) env.warn(`위험률 표 ${g.sym}`);
+        return { locals: [`${sv} As Long`], lines: [...top, `ReDim ${nm}(0 To n_term, 0 To ${g.S - 1})`, `For t = 0 To n_term`,
+          ...cols.map((x, k) => `    ${nm}(t, ${k}) = PfAt(${tb(x) ?? "tb_none"}, x_age + t)   ' 경과 ${k}년 - ${x}`),
+          `    For ${sv} = ${U + 1} To ${g.S - 1}   ' 그 뒤는 ${ultimate ?? cols[U]} (그때 나이)`,
+          `        ${nm}(t, ${sv}) = PfAt(${tb(ultimate ?? cols[U]) ?? "tb_none"}, x_age + t + ${sv}${ultimate ? "" : ` - ${U}`})`, `    Next ${sv}`, "Next t"] };
+      }
+      const c: Cx = { env, ser: true, sums: new Map([["s", sv]]), pre: [], locals: [`${sv} As Long`], ctr };
+      const init = g.init ? vb(g.init.expr, c) : "0#", preInit = c.pre.splice(0);
+      const off = g.recur ? Math.round(evalIndex(g.recur.targets[0].dur!, { s: 0, t: 0, u: 0 })) : 1;
+      const rec = g.recur ? vb(g.recur.expr, c) : undefined;
+      return { locals: c.locals, lines: [...top, ...[g.init, g.recur].flatMap((e) => (e ? cm(e.line) : [])), `ReDim ${nm}(0 To n_term, 0 To ${g.S})`, `For t = 0 To n_term`,
+        ...ind([...preInit, `${nm}(t, 0) = ${init}`]),
+        ...(rec ? [`    For ${sv} = 0 To ${g.S - off}`, ...ind([...c.pre, `${nm}(t, ${sv} + ${off}) = ${rec}`], 2), `    Next ${sv}`] : []), "Next t"] };
     };
     const { rates, discount, steps } = sheetParts(s);
     // 조건 — 위험률 계열(표에서 이 담보의 기간만큼) · 현가율
@@ -290,7 +317,7 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
       return v;
     };
     order.forEach((kind, k) => {
-      const left = items.filter((x) => stageOf(x) === k), done = new Set<string>(), blocks: Block[] = [];
+      const left = items.filter((x) => stageOf(x) === k), done = new Set<string>(), blocks: Block[] = kind === "ben" ? (s.grids ?? []).map(gridBlock) : [];
       while (left.length) {   // 앞 차례를 지키며, 부르는 값이 모두 선 첫 항목부터
         const j = Math.max(0, left.findIndex((x) => x.deps.every((d) => d === x.sym || done.has(d) || !left.some((y) => y.sym === d))));
         const [x] = left.splice(j, 1);
@@ -506,6 +533,12 @@ export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcShee
     `' 자리 (반올림한 정수)`,
     `Private Function PfIdx(ByVal x As Double) As Long`,
     `    PfIdx = Int(x + 0.5)`,
+    `End Function`,
+    `' 2차원 계열의 한 칸 (진단 자리 i, 경과 s) - 범위 밖이면 0`,
+    `Private Function PfAt2(ByRef a As Variant, ByVal i As Double, ByVal s As Double) As Double`,
+    `    Dim k As Long, j As Long`,
+    `    k = Int(i + 0.5): j = Int(s + 0.5)`,
+    `    If k < LBound(a, 1) Or k > UBound(a, 1) Or j < LBound(a, 2) Or j > UBound(a, 2) Then PfAt2 = 0 Else PfAt2 = a(k, j)`,
     `End Function`,
     `' 계열 · 표의 한 자리 - 범위 밖이면 0 (산출방법서 계산기와 같다)`,
     `Private Function PfAt(ByRef a As Variant, ByVal i As Double) As Double`,

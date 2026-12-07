@@ -195,16 +195,16 @@ export default function Studio() {
       }
       writeJson(SV7, 1);
     }
-    // 리필종신보험 보험금을 B02 의 발생후 보장 · 함께 묶는 급부 칸으로 적고(2026-12-05) 주요암을 약관대로(여성유방암·전립선암 · 소액암 셋 제외) 바꾼 뒤 — 예전 판 저장본은 한 번 새 샘플 세트로, 예전 것은 최근 작업에
-    const SV9 = `${KEY}:sample-v10`;
+    // 리필종신보험 보험금을 B02 의 발생후 보장 · 함께 묶는 급부 칸으로 적고(2026-12-05) 주요암을 약관대로(여성유방암·전립선암 · 소액암 셋 제외) 바꾼 뒤, 그리고 발생후 사망률을 2차원(경과 20년부터 일반 사망률 — ultimate, 2026-12-07)으로 바꾼 뒤 — 예전 판 저장본은 한 번 새 샘플 세트로, 예전 것은 최근 작업에
+    const SV9 = `${KEY}:sample-v11`;
     if (!readJson(SV9)) {
       const rw = SAMPLES.find((x) => x.id === "refillWhole")!;
-      if (s && s.startsWith("# 산출방법서 조건 — 리필종신보험") && (!/^\s+parts:/m.test(s) || s.includes("유방암·남녀생식기암"))) {
+      if (s && s.startsWith("# 산출방법서 조건 — 리필종신보험") && !/^\s+ultimate:/m.test(s)) {
         const rec = readJson(`${KEY}:recent`);
         writeJson(`${KEY}:recent`, [{ id: `${Date.now()}`, name: "예전 샘플 저장본", at: Date.now(), product: yamlToSpec(s).spec.meta.productName, yaml: s, sheet: null }, ...(Array.isArray(rec) ? rec : [])].slice(0, RECENT_MAX));
         const set = sampleSet(rw.yaml);
         s = set.yaml; writeStore(s); writeJson(`${KEY}:sheet`, set.sheet);
-        setToast({ text: `${rw.label} 샘플이 강의 「보장별」 순서(발생자수 → 일시금 · 발생후 사망 + 함께 묶는 급부)와 약관의 주요암(여성유방암·전립선암 · 소액암 셋 제외)으로 바뀌어 다시 열었습니다 — 예전 저장본은 [최근 작업]에 남겨 두었습니다`, kind: "ok" });
+        setToast({ text: `${rw.label} 샘플이 강의 「보장별」 순서(발생자수 → 일시금 · 발생후 사망 + 함께 묶는 급부)와 약관의 주요암 · 2차원 발생후 사망률(경과 20년부터 일반 사망률)로 바뀌어 다시 열었습니다 — 예전 저장본은 [최근 작업]에 남겨 두었습니다`, kind: "ok" });
       }
       writeJson(SV9, 1);
     }

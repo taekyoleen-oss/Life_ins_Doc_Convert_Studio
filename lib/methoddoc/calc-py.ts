@@ -1,4 +1,4 @@
-import { calcSheets, roundDigits, sheetsByUnit, type CalcContract, type CalcSheet, type CalcSheets, type Node } from "./calc";
+import { calcSheets, evalIndex, roundDigits, sheetsByUnit, type CalcContract, type CalcGrid, type CalcSheet, type CalcSheets, type Equation, type Node } from "./calc";
 import { rateTable, type MethodSpec } from "./spec";
 import { zipStore } from "./docx";
 
@@ -71,6 +71,7 @@ export function toPython(node: Node, c: Ctx): string {
       const nm = pyName(node.name);
       if (node.idx === undefined) return c.series.has(node.name) ? `${nm}[0]` : nm;
       if (node.name === "CSV") return "0";                      // 저해지형의 해지급부 현가 — 이 앱은 0 으로 둔다
+      if (node.dur) return `${nm}[${pyIndex(node.idx)}][${pyIndex(node.dur)}]`;   // 2차원 — [진단 자리 t][경과 s]
       return `${nm}[${pyIndex(node.idx)}]`;
     }
   }
@@ -135,6 +136,24 @@ function seriesLines(col: CalcSheet["cols"][number], c: Ctx): string[] {
   return [what, `# ${col.formula}`, `${nm} = [0.0] * (n + 1)`, `for t in range(n + 1):   # 경과연수 t = 0 … n 마다 (나이 x + t)`, `    ${nm}[t] = ${expr}`];
 }
 
+/** 2차원 계열(진단 나이 × 경과) → 파이썬 2중 리스트. 위험률 표는 rates 에서 바로, 경과의 식은 s 로 한 칸씩 */
+function gridLines(g: CalcGrid, c: Ctx): string[] {
+  const nm = pyName(g.sym), what = `# ▶ ${nm} — ${g.label} : ${nm}[t][s] = 진단 나이 x + t, 진단 뒤 s 년`;
+  if (g.rates) {
+    const { cols, ultimate } = g.rates, U = cols.length - 1;
+    const after = ultimate ? `rates[${q(ultimate)}].get(x + t + s, 0.0)` : `rates[${q(cols[U])}].get(x + t + s - ${U}, 0.0)`;
+    return [what, `# 경과 0 … ${U}년은 경과마다의 표(진단 나이), 그 뒤는 ${ultimate ? `${ultimate}(그때 나이)` : `마지막 표(그때 나이)`}`,
+      `${nm}_cols = ${JSON.stringify(cols)}`,
+      `${nm} = [[(rates[${nm}_cols[s]].get(x + t, 0.0) if s <= ${U} else ${after}) for s in range(${g.S})] for t in range(n + 1)]`];
+  }
+  const off = (eq: Equation) => Math.round(evalIndex(eq.targets[0].dur!, { s: 0, t: 0, u: 0 }));
+  return [what, ...(g.init ? [`# ${g.init.line}`] : []), ...(g.recur ? [`# ${g.recur.line}`] : []),
+    `${nm} = [[0.0] * ${g.S + 1} for t in range(n + 1)]`,
+    `for t in range(n + 1):`,
+    ...(g.init ? [`    ${nm}[t][0] = ${toPython(g.init.expr, c)}`] : []),
+    ...(g.recur ? [`    for s in range(${g.S + 1 - off(g.recur)}):`, `        ${nm}[t][s + ${off(g.recur)}] = ${toPython(g.recur.expr, c)}`] : [])];
+}
+
 function scalarLines(sc: CalcSheet["scalars"][number], c: Ctx): string[] {
   const nm = pyName(sc.sym);
   if (!sc.eq) return [`# ▶ ${nm} — ${sc.label}`, `${nm} = ${sc.value}   # ${sc.formula}`];
@@ -143,7 +162,7 @@ function scalarLines(sc: CalcSheet["scalars"][number], c: Ctx): string[] {
 
 /** 식이 가리키는 이름들 */
 export function refsOf(node: Node, out = new Set<string>()): Set<string> {
-  if (node.t === "ref") { out.add(node.name); if (node.idx) refsOf(node.idx, out); }
+  if (node.t === "ref") { out.add(node.name); if (node.idx) refsOf(node.idx, out); if (node.dur) refsOf(node.dur, out); }
   else if (node.t === "bin") { refsOf(node.a, out); refsOf(node.b, out); }
   else if (node.t === "neg") refsOf(node.a, out);
   else if (node.t === "call") node.args.forEach((x) => refsOf(x, out));
@@ -237,6 +256,7 @@ function benefitCells(s: CalcSheet, bi: number): PyCell[] {
     ...(has("D") && has("N") ? [`print(f"D[0]={D[0]:,.4f}  N[0]={N[0]:,.2f}")`] : []),
   ]));
   cells.push(cell("ben", "보험금", [
+    ...(s.grids ?? []).flatMap((g) => [...gridLines(g, c), ""]),
     ...lines("ben"),
     ...(has("d") ? [`print("t, 나이, 지급자수 d (처음 5줄)")`, `for t in range(min(5, n + 1)): print(t, x + t, round(d[t], 4))`] : []),
     ...(has("M") ? [`print(f"M[0]={M[0]:,.4f}")`] : []),
@@ -294,7 +314,8 @@ export function calcPython(spec: MethodSpec, contract: CalcContract, calc: CalcS
   const first = calc.sheets[0];
   const sex = contract.sex === "F" ? "F" : "M";
   const input = (name: string) => first?.inputs.find((x) => x.name === name);
-  const usedRates = new Set(calc.sheets.flatMap((s) => s.cols.filter((x) => x.kind === "rate" && x.sym !== "w").map((x) => x.label)));
+  const usedRates = new Set(calc.sheets.flatMap((s) => [...s.cols.filter((x) => x.kind === "rate" && x.sym !== "w").map((x) => x.label),
+    ...(s.grids ?? []).flatMap((g) => (g.rates ? [...g.rates.cols, ...(g.rates.ultimate ? [g.rates.ultimate] : [])] : []))]));
   const tables = spec.rates.filter((r) => usedRates.has(r.name)).map((r) => {
     const t = rateTable(r, sex);
     const pairs = t ? t.ages.map((a, i) => `${a}: ${t.values[i]}`).join(", ") : "";

@@ -638,6 +638,7 @@ benefits:
         multiple: 0.5 # ④ 리필사망보험금 50% (보험기간 끝까지)
       refund: true    # 첫해 진단자는 덜 준 50% 를 진단 뒤 사망 때 더 준다(⑤)
       rateIds: [${Array.from({ length: 20 }, (_, r) => `qd${r}`).join(", ")}]
+      ultimate: q     # 경과 20년부터는 일반 사망률(그때 나이) — 진단 나이 × 경과 2차원 표로 종신까지
     parts:            # 같은 보험료로 함께 내는 사망 급부 — ① 일반 사망 50% · ② 주요암 미발생 사망 100%
       - { name: 일반 사망, survivorId: s1, rateId: q, ratio: 0.5 }
       - { name: 미발생 사망, survivorId: s2, rateId: q, ratio: 1, half: true }

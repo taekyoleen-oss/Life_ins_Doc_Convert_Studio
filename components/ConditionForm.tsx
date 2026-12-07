@@ -943,7 +943,7 @@ function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, 
   // 발생후 보장 — 일시금 · 생존보장(매월/매년, 확정 + 생존) · 사망보장(보험기간 또는 발생 뒤 N년). 셋 다 없으면 칸째 지운다
   const setAfter = (i: number, a: AfterSpec) => f.edit([{ path: ["benefits", i, "after"], value: a.lump || a.live || a.death
     ? { ...(a.lump ? { lump: a.lump } : {}), ...(a.at ? { at: a.at } : {}), ...(a.live ? { live: { ...a.live, ratio: pct(a.live.ratio) } } : {}),
-      ...(a.death ? { death: a.death } : {}), ...(a.refund && a.lump && a.death ? { refund: true } : {}), rateIds: a.rateIds } : undefined }]);
+      ...(a.death ? { death: a.death } : {}), ...(a.refund && a.lump && a.death ? { refund: true } : {}), rateIds: a.rateIds, ...(a.death && a.ultimate ? { ultimate: a.ultimate } : {}) } : undefined }]);
   // 함께 묶는 급부 — 유지자·합성이 아직 조건에 안 적혀 있으면 함께 적어 lx(k) · 합성 기호를 고정한다
   const setParts = (i: number, ps: NonNullable<BenefitSpec["parts"]>) => f.edit([...pin(), { path: ["benefits", i, "parts"],
     value: ps.length ? ps.map((p) => ({ name: p.name, ...(p.survivorId ? { survivorId: p.survivorId } : {}), rateId: p.rateId, ratio: p.ratio, ...(p.half ? { half: true } : {}) })) : undefined }]);
@@ -1075,7 +1075,14 @@ function CoverBody({ idxs, spec, models, show, addBen, sumAssured, basePremium, 
                   </label>
                 ))}
               </div>}
-              {(has.live || has.death) && <p className="fld-hint">고른 위험률은 M04 표의 차례대로 경과 0년, 1년, … — 마지막 것은 그 뒤(종국)에도 진단 나이부터 나이를 따라 씁니다.
+              {has.death && a.rateIds.length > 0 && <div className={line}>
+                <span className={head}>그 뒤</span>
+                <select className={small} aria-label="발생후 사망률 그 뒤" value={a.ultimate ?? ""} onChange={(e) => setAfter(i, { ...a, ultimate: e.target.value || undefined })}>
+                  <option value="">마지막 발생후 사망률을 나이를 따라</option>
+                  {rates.filter((r) => !a.rateIds.includes(r.id)).map((r) => <option key={r.id} value={r.id}>{r.name} (그때 나이)</option>)}
+                </select>
+              </div>}
+              {(has.live || has.death) && <p className="fld-hint">고른 위험률은 M04 표의 차례대로 경과 0년, 1년, … — 그 뒤는 사망보장이면 「그 뒤」에서 고른 위험률(보통 사망률)을, 아니면 마지막 것을 진단 나이부터 나이를 따라 씁니다.
                 {!a.rateIds.length && (death ? " 사망보장은 발생후 사망률을 골라야 계산됩니다." : " 고르지 않으면 생존기간도 확정으로 봅니다.")}</p>}
               {has.parts && <div className="space-y-1">
                 <div className={line}><span className={head}>함께 묶는 급부</span>

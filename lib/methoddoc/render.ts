@@ -449,12 +449,12 @@ export function renderMethodDoc(spec: MethodSpec, opt: RenderOptions = {}): DocS
     const lumpCol = afters.some((m) => m.b.after!.lump), atCol = afters.some((m) => m.b.after!.at);
     const syms = rateSymbols(spec);
     const afterRows: [(string | number)[], string][] = afters.map((m) => {
-      const { lump, at, live, death, refund, rateIds } = m.b.after!;
+      const { lump, at, live, death, refund, rateIds, ultimate } = m.b.after!;
       return [[
         m.b.name, ...(lumpCol ? [lump ?? "—"] : []), ...(atCol ? [at === "5/8" ? "첫해 5/8년" : "연도 가운데"] : []),
         live ? `${live.freq === "year" ? "매년" : "매월"} ${Math.round(live.ratio * 1e6) / 1e4}%` : "—", live ? `${live.fixed}년` : "—", live ? `${live.years}년` : "—",
         death ? death.multiple : "—", death ? `${death.years === undefined ? "보험기간" : `발생 뒤 ${death.years}년`}${refund ? " · 삭감분 함께" : ""}` : "—",
-        rateIds.map((id) => syms.get(id) ?? id).join(" · ") || "—",
+        [...rateIds.map((id) => syms.get(id) ?? id), ...(ultimate ? [`그 뒤 ${syms.get(ultimate) ?? ultimate}`] : [])].join(" · ") || "—",
       ], `benefits[${m.idx}].after|formula:cover`];
     });
     // 함께 묶는 급부 — 같은 보험료로 함께 내는 급부(대상자수 × 대상 위험률 × 배수)

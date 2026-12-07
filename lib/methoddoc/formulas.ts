@@ -429,18 +429,18 @@ export const isFlow = (b: BenefitSpec) => !!(flowAfter(b) || b.parts?.length);
 
 /**
  * 발생후 보장 → 발생 시점 현가의 식(설명 줄 · 식 줄이 번갈아). 진단 나이 x+t 의 발생후 사망률을 쓴다 —
- * 경과 s 년은 그 열(qd{s}_{x+t}), 마지막 열 U 뒤는 종국이라 진단 나이부터 나이를 따라 읽는다(qd{U}_{x+t+s−U}).
+ * 경과 s 년은 그 열(qd{s}_{x+t}), 마지막 열 U 뒤는 ultimate(보통 사망률, 그때 나이 x+t+s) 또는 마지막 열을 나이를 따라(qd{U}_{x+t+s−U}).
  * 생존보장 a^{(생존)}: 매월이면 h = 월초 지급 1년분의 단리 현가를 곱한다(매년은 발생 때 첫 회 · 해마다 한 번).
  *   확정 F 년은 Σ v^r, 그 뒤 L 년은 경과 r 년까지 살아 있을 비율 p_r 을 곱한다 — 생존자를 센다(생활비암).
- * 사망보장 A0: A{r} = 경과 r 년에 살아 있는 사람의 사망보험금 1원 현가 — 마지막 열은 종국 기수(l · D · C · M^{(종국)})로, 그 앞은 거슬러.
- *   사망자를 센다(리필) — 같은 발생자 집단 · 같은 할인, 세는 사람만 다르다.
+ * 사망보장 A0: 2차원 발생후 사망률 q^{(발생후)}_{[x+t]+s}(진단 나이 × 경과 — calc.ts afterGrid 가 위험률 표에서 바로 읽어 종신까지)로
+ *   살아 있는 비율 l^{(발생후)} 와 현가 Σ 두 줄. 사망자를 센다(리필) — 같은 발생자 집단 · 같은 할인, 세는 사람만 다르다.
  */
 export function afterLines(b: BenefitSpec, symOf: Map<string, string>): { live: string[]; death: string[] } {
   const af = flowAfter(b);
   const live: string[] = [], death: string[] = [];
   if (!af) return { live, death };
   const qs = af.rateIds.map((id) => symOf.get(id) ?? id), U = qs.length - 1;
-  // ponytail: 종국 열을 x+n 너머로 읽을 일(생존기간이 길거나 사망보장 "발생 뒤 N년"이 보험기간을 넘을 때)은 x+n 에서 멈춘다 — 위험률 계열이 x+n 까지라서. 넘는 몫이 크면 계열을 늘린다
+  // ponytail: 생존보장의 종국 열을 x+n 너머로 읽을 일(생존기간이 길 때)은 x+n 에서 멈춘다 — 위험률 계열이 x+n 까지라서. 넘는 몫이 크면 사망보장처럼 2차원 표로
   const qd = (s: number) => (s <= U ? at(qs[s]) : `${qs[U]}_{x+min(t+${s - U},n)}`);
   const pow = (k: number) => (k >= 10 ? `{${k}}` : String(k));
   if (af.live) {
@@ -465,25 +465,16 @@ export function afterLines(b: BenefitSpec, symOf: Map<string, string>): { live: 
     } else lines.length = 0;
   }
   if (af.death && U >= 0) {
-    const lines = death;
     const { years: N } = af.death;
     const policy = N === undefined;
-    lines.push(`발생후 사망보장 — 발생 뒤 사망보험금 1원의 경과 r 년 시점 현가 (${policy ? "보험기간 끝까지" : `발생 뒤 ${N}년까지`})`);
-    const step = (r: number) => `${qd(r)}·v^{½} + ( 1 − ${qd(r)} )·v·A${r + 1}_{x+t}`;
-    let top: number;
-    if (!policy && N! <= U + 1) {
-      top = N! - 1;
-      lines.push(`A${top}_{x+t} = ${qd(top)}·v^{½}`);
-    } else {
-      top = U;
-      const end = policy ? `n−${U + 1}` : `min(t+${N! - U - 1},n)`;
-      lines.push(`경과 ${U}년부터는 종국 — ${qs[U]} 를 나이를 따라 읽는다`,
-        "l^{(종국)}_x = 1", `l^{(종국)}_{x+t+1} = l^{(종국)}_{x+t}·( 1 − ${at(qs[U])} )`,
-        "D^{(종국)}_{x+t} = l^{(종국)}_{x+t}·v^t", `C^{(종국)}_{x+t} = l^{(종국)}_{x+t}·${at(qs[U])}·v^{t+½}`,
-        `M^{(종국)}_{x+t} = Σ_{u=t}^{${end}} C^{(종국)}_{x+u}`, `A${U}_{x+t} = M^{(종국)}_{x+t}/D^{(종국)}_{x+t}`);
-    }
-    if (top > 0) lines.push(`경과 ${top - 1}년부터 0년까지 거슬러 — 그 해 사망하면 연도 가운데 1, 살면 다음 경과의 현가`);
-    for (let r = top - 1; r >= 0; r--) lines.push(`A${r}_{x+t} = ${policy && r ? `if( t + ${r} < n, ${step(r)}, 0 )` : step(r)}`);
+    const ult = af.ultimate ? symOf.get(af.ultimate) ?? af.ultimate : undefined;
+    // 2차원 발생후 사망률 q^{(발생후)}_{[x+t]+s} 는 계산이 표로 잇는다(calc.ts prepare — 위험률처럼 값이다). 식은 살아 있는 비율과 현가 둘뿐
+    death.push(`발생후 사망률 q^{(발생후)} — 진단 나이 x+t 의 경과 s 년: 경과 0 ~ ${U}년은 ${qs[0]}${U ? ` ~ ${qs[U]}` : ""}, 그 뒤는 ${ult ? `${ult} (그때 나이 x+t+s)` : `${qs[U]} 를 나이를 따라 (x+t+s−${U})`}`,
+      "발생 뒤 살아 있는 비율 — 진단 때 1, 해마다 그 해의 발생후 사망률만큼 준다",
+      "l^{(발생후)}_{[x+t]} = 1",
+      "l^{(발생후)}_{[x+t]+s+1} = l^{(발생후)}_{[x+t]+s}·( 1 − q^{(발생후)}_{[x+t]+s} )",
+      `발생후 사망보장 — 진단 시점 사망보험금 1원의 현가: 경과 s 년에 사망하면 연도 가운데 1 (${policy ? "보험기간 끝까지" : `발생 뒤 ${N}년까지`})`,
+      `A0_{x+t} = Σ_{s=0}^{${policy ? "n−t−1" : N! - 1}} l^{(발생후)}_{[x+t]+s}·q^{(발생후)}_{[x+t]+s}·v^{s+½}`);
   }
   return { live, death };
 }

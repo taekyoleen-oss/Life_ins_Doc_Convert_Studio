@@ -518,8 +518,11 @@ function readV8(doc: ExtractedDoc, spec: MethodSpec, evidence: Evidence[], warni
       const at = (k: string) => { const c = h.findIndex((x) => x.startsWith(k)); return c >= 0 ? (r[c] ?? "").trim() : ""; };
       const name = (r[0] ?? "").trim(), b = spec.benefits.find((x) => x.name === name && !x.after);
       if (!b) { if (name) warnings.push(`발생후 보장 표의 "${name}" 에 맞는 보장이 없습니다 — 보장 표의 구분과 같은 이름으로 적으세요`); continue; }
-      const qs = at("발생후").split(/\s*·\s*/).filter((x) => !none(x));
-      const ids = qs.map((x) => rateOfSym({ letter: x.replace(/[{}\s]/g, "").replace(/\^.*$/, ""), n: /\^\{?\((\d+)\)/.exec(x)?.[1] }) ?? spec.rates.find((q) => q.name === x)?.id);
+      const cells = at("발생후").split(/\s*·\s*/).filter((x) => !none(x)), THEN = /^그\s*뒤\s*/;
+      const qs = cells.filter((x) => !THEN.test(x)), then = cells.find((x) => THEN.test(x))?.replace(THEN, "");
+      const idOf = (x: string) => rateOfSym({ letter: x.replace(/[{}\s]/g, "").replace(/\^.*$/, ""), n: /\^\{?\((\d+)\)/.exec(x)?.[1] }) ?? spec.rates.find((q) => q.name === x)?.id;
+      const ids = qs.map(idOf), ult = then ? idOf(then) : undefined;
+      if (then && !ult) { qs.push(then); ids.push(undefined); }
       const lost = qs.filter((_, k) => !ids[k]);
       if (lost.length) warnings.push(`보장 "${name}" 의 발생후 사망률 ${lost.join(" · ")} 에 맞는 위험률이 가.(2) 예정위험률 표에 없습니다`);
       b.after = { rateIds: ids.filter((x): x is string => !!x) };
@@ -529,6 +532,7 @@ function readV8(doc: ExtractedDoc, spec: MethodSpec, evidence: Evidence[], warni
       if (!none(ratio)) b.after.live = { ratio: parseRate(ratio.replace(/매[월년]/, "")) ?? 0, fixed: yrs(at("확정기간")) ?? 0, years: yrs(at("생존기간")) ?? 0, ...(/매년/.test(ratio) ? { freq: "year" as const } : {}) };
       if (!none(mult)) { const y = /보험기간/.test(per) ? undefined : yrs(per); b.after.death = { multiple: Number(mult.replace(/배$/, "")) || 0, ...(y !== undefined ? { years: y } : {}) }; }
       if (/삭감분/.test(per)) b.after.refund = true;
+      if (ult) b.after.ultimate = ult;   // 칸 차례를 조건(yaml.ts)과 같게 — 반영 비교가 차례까지 본다
     }
   }
   // 함께 묶는 급부 표 — 보장 이름으로 잇는다. 대상자수 l^{(k)} → 유지자 sk, 대상 위험률은 위험률 기호 · 합성 기호

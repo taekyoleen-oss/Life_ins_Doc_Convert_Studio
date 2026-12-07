@@ -78,7 +78,7 @@ export function yamlView(spec: MethodSpec): Record<string, unknown> {
       after: x.after ? clean({
         lump: x.after.lump, at: x.after.at,
         live: x.after.live ? { ...x.after.live, ratio: pct(x.after.live.ratio) } : undefined, death: x.after.death ? clean({ ...x.after.death }) : undefined,
-        refund: x.after.refund || undefined, rateIds: x.after.rateIds,
+        refund: x.after.refund || undefined, rateIds: x.after.rateIds, ultimate: x.after.ultimate,
       }) : undefined,
       maturity: x.maturity,
       parts: x.parts?.length ? x.parts.map((p) => clean({ name: p.name, survivorId: p.survivorId, rateId: p.rateId, ratio: p.ratio, half: p.half || undefined })) : undefined,
@@ -230,7 +230,8 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
       if (str(af.at) === "5/8") ben.after.at = "5/8";                     // 첫해 발생 시점 — 면책 90일 뒤 남은 3/4 의 가운데
       if (af.live) ben.after.live = { ratio: rateOf(live.ratio) ?? 0, fixed: num(live.fixed) ?? 0, years: num(live.years) ?? 0, ...(str(live.freq) === "year" ? { freq: "year" as const } : {}) };
       if (af.death) ben.after.death = { multiple: num(death.multiple) ?? 1, ...(num(death.years) !== undefined ? { years: num(death.years) } : {}) };
-      if (af.refund === true) ben.after.refund = true;                    // 삭감으로 덜 준 일시금을 발생 뒤 사망 때 준다
+      if (af.refund === true) ben.after.refund = true;
+      if (str(af.ultimate)) ben.after.ultimate = str(af.ultimate);         // 발생후 사망률 표가 끝난 뒤 쓰는 위험률(보통 사망률)                    // 삭감으로 덜 준 일시금을 발생 뒤 사망 때 준다
     }
     { const v = num(x.maturity); if (v) ben.maturity = v; }
     // 함께 묶는 급부 — 한 보험료로 같이 내는 다른 급부(대상자수 lx(k) × 위험률 × 배수, 발생과 같은 해 겹치는 몫 절반)
@@ -285,7 +286,7 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
   // 담보가 가리키는 위험률 id 가 목록에 있는지 — 급부 위험률 · 함께 묶는 급부는 위험률 합성도 된다
   const ids = new Set(spec.rates.map((r) => r.id)), combo = new Set([...ids, ...(spec.combos ?? []).map((c) => c.id)]);
   for (const ben of spec.benefits) {
-    for (const id of ben.exitRateIds ?? []) if (!ids.has(id)) errors.push({ line: 0, message: `담보 "${ben.name}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
+    for (const id of [...ben.exitRateIds ?? [], ...ben.after?.rateIds ?? [], ...(ben.after?.ultimate ? [ben.after.ultimate] : [])]) if (!ids.has(id)) errors.push({ line: 0, message: `담보 "${ben.name}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
     for (const id of [ben.rateId, ...(ben.parts ?? []).map((p) => p.rateId)]) if (id && !combo.has(id)) errors.push({ line: 0, message: `담보 "${ben.name}" 가 없는 위험률 id "${id}" 를 가리킵니다` });
     for (const p of ben.parts ?? []) if (p.survivorId && !spec.survivors?.some((x) => x.id === p.survivorId)) errors.push({ line: 0, message: `담보 "${ben.name}" 의 "${p.name}" 가 없는 유지자 "${p.survivorId}" 를 가리킵니다` });
   }

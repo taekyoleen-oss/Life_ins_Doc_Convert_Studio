@@ -21,21 +21,22 @@
  *   기호     v 현가율 · i 적용이율 · n 보험기간 · m 납입기간 · k 납입주기 · x 가입나이 · ρ 저해지 비율
  *            α_S α_P β_S β_G β′ γ 사업비 · 위험률 기호(q · r · f · w …)는 담보별 식의 첫 줄에서 정한다
  */
-import { benefitModels, isMethodExpenses, rateSymbols, survivorModels, waitLabel, withFormulas, type BenefitModel, type SurvivorModel } from "./formulas";
+import { benefitModels, flowAfter, isMethodExpenses, rateSymbols, survivorModels, waitLabel, withFormulas, type BenefitModel, type SurvivorModel } from "./formulas";
 import { savingsTerm } from "./savings";
 import { benefitAmount, coverYears, yearTerm, rateTable, unitOf, WHOLE_LIFE_AGE, type FormulaSpec, type MethodSpec, type RateRef, type Sex } from "./spec";
 
 // ── 식 읽기 ──────────────────────────────────────────────────────────────────
 export type Node =
   | { t: "num"; v: number }
-  | { t: "ref"; name: string; idx?: Node }
+  | { t: "ref"; name: string; idx?: Node; dur?: Node }
   | { t: "bin"; op: string; a: Node; b: Node }
   | { t: "neg"; a: Node }
   | { t: "call"; f: string; args: Node[] }
   | { t: "sum"; v: string; from: Node; to: Node; body: Node };
 
 /** 식 하나: 왼쪽 이름(들) = 오른쪽 */
-export interface Equation { targets: { name: string; idx?: Node }[]; expr: Node; line: string }
+/** dur — 2차원 계열의 경과(선택표 첨자 `_{[x+t]+s}` 의 s): 진단 나이 x+t(idx) 에서 s 년 뒤 */
+export interface Equation { targets: { name: string; idx?: Node; dur?: Node }[]; expr: Node; line: string }
 
 const NUM = /[0-9]/;
 /** 이름에 쓰는 글자 — 라틴·그리스·한글·프라임·별표(N*)·아래첨자 숫자(round₅) */
@@ -146,6 +147,13 @@ class Reader {
     while (this.s[this.i] === "_") {
       this.i++;
       const sub = this.script();
+      // 2차원(선택표) 첨자 — _{[x+t]+s} : 진단 나이 x+t 에서 경과 s 년. [x+t] 만이면 경과 0
+      const sel = /^\[([^\]]+)\](?:\s*\+\s*(.+))?$/.exec(norm(sub).trim());
+      if (sel && isIndex(sel[1])) {
+        const m = this.s[this.i] === "^" ? /^\^\{([^{}]*)\}/.exec(this.s.slice(this.i)) : null;
+        if (m && /[(가-힣]/.test(m[1])) { this.i += m[0].length; name += `^{${m[1]}}`; }
+        return { t: "ref", name, idx: indexNode(sel[1]), dur: new Reader(sel[2] ?? "0").whole() };
+      }
       if (isIndex(sub)) {
         // 자리 뒤에 붙은 이름 위첨자 — Word·한글은 r^{(1)}_{x+t} 를 r_{x+t}^{(1)} 순서로 돌려준다. 거듭제곱이 아니라 이름이다
         const m = this.s[this.i] === "^" ? /^\^\{([^{}]*)\}/.exec(this.s.slice(this.i)) : null;
@@ -217,7 +225,7 @@ export function parseEquation(line: string): Equation {
     const r = new Reader(p);
     const node = r.whole();
     if (node.t !== "ref") throw new Error(`"${p}" 는 이름이 아닙니다`);
-    return { name: node.name, idx: node.idx };
+    return { name: node.name, idx: node.idx, dur: node.dur };
   });
   return { targets, expr: new Reader(rhs).whole(), line: s };
 }
@@ -235,13 +243,19 @@ export function parseLines(text: string): { eqs: Equation[]; skipped: string[] }
 }
 
 // ── 계산 ────────────────────────────────────────────────────────────────────
-interface Defs { direct?: Equation; recur?: { eq: Equation; off: number }; points: Map<number, Equation>; scalar?: Equation }
+interface Defs {
+  direct?: Equation; recur?: { eq: Equation; off: number }; points: Map<number, Equation>; scalar?: Equation;
+  /** 2차원 계열(진단 나이 × 경과 s) — 경과의 한 점(s = 0)과 경과를 따라가는 점화식. 자리(진단 나이)는 늘 t */
+  dur?: { points: Map<number, Equation>; recur?: { eq: Equation; off: number } };
+}
 
 export interface Model {
   /** 이름 → 정의 */
   defs: Map<string, Defs>;
   /** 미리 주는 계열 — 위험률(자리 t 로 이미 옮겨 놓은 값) */
   known: Record<string, number[]>;
+  /** 미리 주는 2차원 계열 — [진단 자리 t][경과 s] (암발생후 사망률을 경과마다 · 그 뒤는 사망률로 이은 표) */
+  known2?: Record<string, number[][]>;
   /** 기호 값 — v · n · m · k · x · 사업비 */
   scalar: Record<string, number>;
   n: number;
@@ -256,6 +270,16 @@ export function buildDefs(eqs: Equation[]): Map<string, Defs> {
     const d = out.get(tg.name) ?? { points: new Map<number, Equation>() };
     out.set(tg.name, d);
     if (!tg.idx) { d.scalar = eq; continue; }
+    if (tg.dur) {
+      if (plain(tg.idx, { t: 0, u: 0 }) !== 0 || plain(tg.idx, { t: 1, u: 1 }) !== 1) throw new Error(`2차원 계열의 진단 나이는 x+t 여야 합니다 — "${eq.line}"`);
+      const dd = (d.dur ??= { points: new Map<number, Equation>() });
+      const s0 = plain(tg.dur, { t: 0, u: 0, s: 0 }), s1 = plain(tg.dur, { t: 0, u: 0, s: 1 });
+      if (s0 === undefined || s1 === undefined) continue;
+      if (s0 === s1) dd.points.set(s0, eq);
+      else if (s1 - s0 === 1) dd.recur = { eq, off: s0 };
+      else throw new Error(`경과 "${eq.line}" 를 읽을 수 없습니다`);
+      continue;
+    }
     const at = (t: number) => plain(tg.idx!, { t, u: t });
     const a = at(0), b = at(1);
     if (a === undefined || b === undefined) continue;
@@ -319,6 +343,7 @@ function evalNode(node: Node, mo: Model, vars: Record<string, number>, cache: Ma
       }
       const i = Math.round(ev(node.idx));
       if (bare) throw new Error(`계열 ${node.name}`);
+      if (node.dur) return series2(node.name, i, Math.round(ev(node.dur)), mo, cache, busy);
       return series(node.name, i, mo, cache, busy);
     }
   }
@@ -341,6 +366,27 @@ function series(name: string, i: number, mo: Model, cache: Map<string, number>, 
     if (!eq) return 0;
     const t = point || eq === d.direct || eq === d.scalar ? i : i - d.recur!.off;
     const v = evalNode(eq.expr, mo, { t, u: t }, cache, busy);
+    cache.set(key, v);
+    return v;
+  } finally { busy.delete(key); }
+}
+
+/** 2차원 계열 한 값 — 진단 자리 i · 경과 s. 경과의 점화식이면 앞 경과를 먼저 구한다(기억해 둔다) */
+function series2(name: string, i: number, s: number, mo: Model, cache: Map<string, number>, busy: Set<string>): number {
+  const known = mo.known2?.[name];
+  if (known) return known[i]?.[s] ?? 0;
+  const key = `${name}@${i}@${s}`;
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const d = mo.defs.get(name)?.dur;
+  if (!d) throw new Error(`알 수 없는 기호 ${name}`);
+  if (busy.has(key)) throw new Error(`${name} 의 정의가 스스로를 돌아 참조합니다`);
+  busy.add(key);
+  try {
+    const point = d.points.get(s);
+    const eq = point ?? (d.recur && s >= d.recur.off ? d.recur.eq : undefined);
+    if (!eq) return 0;
+    const v = evalNode(eq.expr, mo, { t: i, u: i, s: point ? s : s - d.recur!.off }, cache, busy);
     cache.set(key, v);
     return v;
   } finally { busy.delete(key); }
@@ -487,7 +533,32 @@ function prepare(spec: MethodSpec, m: BenefitModel, contract: CalcContract, form
     if (!ok) missing.push(rate.name);
     syms.push({ sym, rate });
   }
-  return { n, pay, amount, sumAssured, known, scalar, label, missing, text, meth, low, syms };
+  const ag = afterGrid(spec, b, contract, n, missing), known2 = ag?.known2;
+  if (ag) { label[AFTER_Q] = "발생후 사망률 (진단 나이 × 경과)"; label["l^{(발생후)}"] = "진단 뒤 살아 있는 비율 (진단 나이 × 경과)"; }
+  return { n, pay, amount, sumAssured, known, known2, gridSrc: ag?.src, scalar, label, missing, text, meth, low, syms };
+}
+
+/** 2차원 발생후 사망률의 이름 — formulas.ts afterLines 의 사망보장 식이 쓴다 */
+export const AFTER_Q = "q^{(발생후)}";
+/**
+ * 발생후 사망보장의 2차원 발생후 사망률 q^{(발생후)}_{[x+t]+s} — [진단 자리 t][경과 s].
+ * 경과 0 ~ U 년은 경과마다의 열을 진단 나이 x+t 로, 그 뒤는 ultimate(일반 사망률)를 그때 나이 x+t+s 로 — 없으면 마지막 열을 x+t+s−U 로.
+ * 위험률 표에서 나이로 바로 읽는다(계열처럼 x+n 에서 멈추지 않는다 — 종신 진단자는 표 끝 나이까지 산다)
+ */
+function afterGrid(spec: MethodSpec, b: MethodSpec["benefits"][number], c: CalcContract, n: number, missing: string[]): { known2: Record<string, number[][]>; src: NonNullable<CalcGrid["rates"]> } | undefined {
+  const af = flowAfter(b);
+  if (!af?.death || !af.rateIds.length) return undefined;
+  const byAge = (id: string) => {
+    const r = spec.rates.find((x) => x.id === id), t = r && rateTable(r, c.sex);
+    if (!t?.ages.length) { if (r && !missing.includes(r.name)) missing.push(r.name); return new Map<number, number>(); }
+    return new Map(t.ages.map((a, k) => [a, t.values[k]]));
+  };
+  const qs = af.rateIds.map(byAge), U = qs.length - 1, ult = af.ultimate ? byAge(af.ultimate) : undefined;
+  const S = Math.max(n, af.death.years ?? 0), name = (id: string) => spec.rates.find((x) => x.id === id)?.name ?? id;
+  return { src: { cols: af.rateIds.map(name), ...(af.ultimate ? { ultimate: name(af.ultimate) } : {}), S }, known2: { [AFTER_Q]: Array.from({ length: n + 1 }, (_, t) => Array.from({ length: S }, (_, s) => {
+    const age = c.age + t;
+    return (s <= U ? qs[s].get(age) : ult ? ult.get(age + s) : qs[U].get(age + s - U)) ?? 0;
+  })) } };
 }
 
 /**
@@ -505,15 +576,15 @@ function parseCached(text: string) {
 }
 
 /** 식 목록 → 모델. 표준이율이 있으면 같은 식을 표준이율로 한 번 더 세워 α^표준(해약공제 기준)을 기호 값으로 둔다 */
-function buildModel(spec: MethodSpec, eqs: Equation[], known: Record<string, number[]>, scalar: Record<string, number>, n: number, meth: boolean, withStd = true): Model {
+function buildModel(spec: MethodSpec, eqs: Equation[], known: Record<string, number[]>, scalar: Record<string, number>, n: number, meth: boolean, withStd = true, known2?: Record<string, number[][]>): Model {
   const defs = buildDefs(eqs);
-  const mo: Model = { defs, known, scalar, n };
+  const mo: Model = { defs, known, known2, scalar, n };
   // 표준기초율 신계약비는 해약공제(3장)에만 쓴다 — 보험료만 낼 때(computeSpec)는 세우지 않는다
   if (meth && withStd) {
     const si = spec.basis.standardInterest;
     let alphaStd = Infinity;
     // 표준이율 모델 하나 — α^{표준} 과 V^{표준} 이 같은 캐시를 쓴다
-    const std: Model = si === undefined ? mo : { defs, known, scalar: { ...scalar, i: si, v: 1 / (1 + si) }, n };
+    const std: Model = si === undefined ? mo : { defs, known, known2, scalar: { ...scalar, i: si, v: 1 / (1 + si) }, n };
     try {
       const base = Math.round(valueOf(std, "P_base") * 1e5) / 1e5;
       alphaStd = scalar["α_S"] + scalar["α_P"] * base;
@@ -555,7 +626,7 @@ export function computeSpec(spec: MethodSpec, contract: CalcContract = CALC_DEFA
   for (const m of premiumFirst(benefitModels(spec))) {
     const b = m.b, unit = unitOf(b);
     const basePrem = sav ? contract.basePremium ?? BASE_PREMIUM_DEFAULT : unitPrem.get(unit) ?? 0;
-    const { n, pay, amount, known, scalar, missing, text, meth } = prepare(spec, m, c, formulas, basePrem);
+    const { n, pay, amount, known, known2, scalar, missing, text, meth } = prepare(spec, m, c, formulas, basePrem);
     for (const name of missing) if (!out.missingRates.includes(name)) out.missingRates.push(name);
     const { eqs, skipped } = parseCached(text);
     const res: BenefitResult = {
@@ -563,7 +634,7 @@ export function computeSpec(spec: MethodSpec, contract: CalcContract = CALC_DEFA
       pvb: 0, nStar: 0, net: 0, base: 0, gross: 0, gross6: 0, per100k: 0, premium: 0, skipped,
     };
     try {
-      const mo = buildModel(spec, eqs, known, scalar, n, meth, false);
+      const mo = buildModel(spec, eqs, known, scalar, n, meth, false, known2);
       res.pvb = valueOf(mo, "PVB");
       res.nStar = valueOf(mo, "N*");
       res.net = valueOf(mo, "P");
@@ -654,6 +725,18 @@ const DIGITS: Record<string, number> = { R: 8, F: 8, "Q′": 8, l: 2, "l′": 2,
 /** 표 아래 한 값으로 나오는 것 — 이 순서로 */
 const SCALARS = ["N*", "PVB", "PVB′", "P", "P_base", "G", "G₁", "G_10만", "P_β", "α^{공제}"];
 
+/**
+ * 2차원 계열(진단 나이 x+t × 경과 s) — 표의 열이 아니라 따로 싣는다. 파이썬 · 엑셀 · VBA 가 이것으로 옮긴다.
+ * rates: 위험률에서 바로 읽는 표 — 경과 s ≤ U 는 cols[s] 의 x+t 세, 그 뒤는 ultimate 의 x+t+s 세(없으면 cols[U] 의 x+t+s−U 세). 경과는 0 … S−1
+ * init · recur: 경과의 식 — s = 0 의 값과 s → s+1 (경과는 0 … S)
+ */
+export interface CalcGrid {
+  sym: string; label: string;
+  values: number[][];
+  rates?: { cols: string[]; ultimate?: string; S: number };
+  init?: Equation; recur?: Equation; S: number;
+}
+
 export interface CalcColumn {
   sym: string;
   label: string;
@@ -704,6 +787,8 @@ export interface CalcSheet {
   cols: CalcColumn[];
   /** 표 아래 — 한 값으로 나오는 것(N* · PVB · P · G · P_β …) */
   scalars: CalcScalarRow[];
+  /** 2차원 계열 — 발생후 사망률 표와 그 생존 비율 (표의 열보다 먼저 센다) */
+  grids?: CalcGrid[];
   /** 보장금액(원) = 가입금액 × 배수 */
   amount: number;
   multiple?: number;
@@ -730,7 +815,7 @@ export interface CalcSheets {
 /** 식에 나오는 계열·기호를 자리순으로 (팝업에서 "이 값들로 나왔다" 를 보이려고) */
 function refsOf(node: Node, out: { name: string; idx?: Node }[] = []): { name: string; idx?: Node }[] {
   switch (node.t) {
-    case "ref": if (node.idx) refsOf(node.idx, out); out.push({ name: node.name, idx: node.idx }); break;
+    case "ref": if (node.idx) refsOf(node.idx, out); if (node.dur) refsOf(node.dur, out); out.push({ name: node.name, idx: node.idx }); break;
     case "bin": refsOf(node.a, out); refsOf(node.b, out); break;
     case "neg": refsOf(node.a, out); break;
     case "call": node.args.forEach((a) => refsOf(a, out)); break;
@@ -752,7 +837,7 @@ export function calcSheets(spec: MethodSpec, contract: CalcContract = CALC_DEFAU
   const sheets: CalcSheet[] = [];
   for (const bm of premiumFirst(benefitModels(spec))) {
     const b = bm.b, prem = b.base === "premium";
-    const { n, pay, amount, sumAssured, known, scalar, label, missing, text, meth, syms } = prepare(spec, bm, contract, formulas, unitPrem.get(unitOf(b)) ?? 0);
+    const { n, pay, amount, sumAssured, known, known2, gridSrc, scalar, label, missing, text, meth, syms } = prepare(spec, bm, contract, formulas, unitPrem.get(unitOf(b)) ?? 0);
     for (const name of missing) if (!out.missingRates.includes(name)) out.missingRates.push(name);
     // 지급자수 d 는 문서의 C 식에서 v^{t+½} 를 뺀 부분이다 — 표에서만 따로 보여 준다
     // 급부 위험률이 없는 보장(보험금 식을 따로 적은 것 — g 는 자리표시)은 d 를 싣지 않는다
@@ -785,11 +870,12 @@ export function calcSheets(spec: MethodSpec, contract: CalcContract = CALC_DEFAU
       cols: [], scalars: [], amount, multiple: b.multiple, ...(prem ? { base: "premium" as const } : {}), per100k: 0, premium: 0, warnings: [],
     };
     try {
-      const mo = buildModel(spec, eqs, known, scalar, n, meth);
+      const mo = buildModel(spec, eqs, known, scalar, n, meth, true, known2);
       const rateSyms = [...new Set(syms.map((x) => x.sym))];
       const sourceOf = (sym: string) => syms.find((x) => x.sym === sym)?.rate;
       fillSheet(sheet, mo, [...rateSyms, ...(known.w ? ["w"] : [])].map((sym) => ({ sym, label: label[sym] ?? sym, values: known[sym] ?? [], rateId: sourceOf(sym)?.id,
         formula: sym === "w" ? "조건 1.3. 적용해지율 — 납입기간 중" : `위험률 표에서 온 값${sourceOf(sym)?.source ? ` — ${sourceOf(sym)!.source}` : ""}` })), label, n, contract.age, COL_ORDER);
+      if (gridSrc) sheet.grids = gridsOf(mo, gridSrc, label, n);
       const p = premiumOf(mo, amount);
       sheet.per100k = p.per100k;
       sheet.premium = p.premium;
@@ -841,6 +927,17 @@ function fillSheet(sheet: CalcSheet, mo: Model, rates: { sym: string; label: str
       sheet.scalars.push({ sym, label: label[sym] ?? sym, formula: eq?.line ?? "", value: valueOf(mo, sym), digits: sym === "N*" ? 2 : sym === "G_10만" ? 0 : sym === "G₁" ? 6 : 8, eq });
     } catch (e) { sheet.warnings.push(`${sym}: ${e instanceof Error ? e.message : String(e)}`); }
   }
+}
+
+/** 2차원 계열 — 위험률 표(known2)와 경과의 식(dur)을 값과 함께 */
+function gridsOf(mo: Model, src: NonNullable<CalcGrid["rates"]>, label: Record<string, string>, n: number): CalcGrid[] {
+  const out: CalcGrid[] = Object.entries(mo.known2 ?? {}).map(([sym, values]) => ({ sym, label: label[sym] ?? sym, values, rates: src, S: src.S }));
+  for (const [sym, d] of mo.defs) if (d.dur) {
+    const cache = mo.cache ??= new Map<string, number>();
+    out.push({ sym, label: label[sym] ?? sym, init: d.dur.points.get(0), recur: d.dur.recur?.eq, S: src.S,
+      values: Array.from({ length: n + 1 }, (_, t) => Array.from({ length: src.S + 1 }, (_, s) => series2(sym, t, s, mo, cache, new Set()))) });
+  }
+  return out;
 }
 
 /** 계열 하나를 표의 열로 — 식 · 값 · 칸을 누르면 보일 쓰인 값. 못 세우면 warnings 에 적고 null */
@@ -907,7 +1004,7 @@ function savingsModel(spec: MethodSpec, contract: CalcContract, scenario: Saving
     α: ex(/^α$/), "α′": ex(/^α['′]$/), β: ex(/^β$/), "j^{공시}": rate, 보장금액: amount, 기본보험료: G };
   const text = [base?.text ?? "", ...formulas.filter((f) => f.key?.startsWith("save:")).map((f) => f.text)].join("\n");
   const { eqs, skipped } = parseCached(text);
-  const mo: Model = { defs: buildDefs(eqs), known, scalar, n };
+  const mo: Model = { defs: buildDefs(eqs), known, known2: base?.known2, scalar, n };
   return { mo, n, rate, label, missing, skipped, bm, amount };
 }
 
@@ -969,7 +1066,7 @@ function savingsSheets(spec: MethodSpec, contract: CalcContract): CalcSheets {
 /** 자리를 가진 계열인지 (스칼라 정의만 있는 것은 표의 열이 아니다) */
 const isSeries = (mo: Model, sym: string) => {
   const d = mo.defs.get(sym);
-  return !!d && (!!d.direct || !!d.recur || d.points.size > 0);
+  return !!d && (!!d.direct || !!d.recur || d.points.size > 0);   // 2차원 계열(dur 만 있는 것)은 열이 아니다
 };
 
 /** 계산 표를 계약 단위(주계약·특약)로 묶는다 — 엑셀은 단위마다 한 장, 화면은 단위 탭 */
