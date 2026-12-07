@@ -96,7 +96,7 @@ export default function RateSheetPane({ state, onMap, onText, onFile, onClear, r
   const linked = new Set(map.flatMap((m) => (m.to === "rate" ? [m.rateId] : [])));
   const cls = (i: number) => {
     const m = map[i];
-    const idle = m.to === "rate" && state && !Object.values(usedColumns(state, m.rateId)).includes(i);
+    const idle = m.to === "rate" && state && !Object.values(usedColumns(state, m.rateId, m.dur)).includes(i);
     return `${m.to === "age" ? "col-age" : m.to === "rate" ? (idle ? "col-idle" : "col-rate") : "col-skip"} ${hl.has(i) ? "col-hl" : ""}`;
   };
   const onPaste = (e: React.ClipboardEvent) => {

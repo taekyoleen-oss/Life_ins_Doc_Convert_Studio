@@ -61,7 +61,7 @@ export function yamlView(spec: MethodSpec): Record<string, unknown> {
       lapse: b.lapse?.map((l) => clean({ label: l.label, rate: pct(l.rate), duringPayOnly: l.duringPayOnly })),
       lowRatio: b.lowRatio !== undefined ? pct(b.lowRatio) : undefined,
     }),
-    rates: spec.rates.map((r) => clean({ id: r.id, name: r.name, role: r.role, source: r.source, adjustment: r.adjustment })),
+    rates: spec.rates.map((r) => clean({ id: r.id, name: r.name, role: r.role, durs: r.durs, source: r.source, adjustment: r.adjustment })),
     expenses: spec.expenses.map((e) => clean({
       group: e.group, symbol: e.symbol || undefined, basis: e.basis,
       rate: e.rate !== undefined ? expenseView(e.rate) : undefined,
@@ -194,6 +194,7 @@ function toSpec(raw: Record<string, unknown>, errors: ParsedConditions["errors"]
 
   spec.rates = arr(raw.rates).map(obj).map((r, i): RateRef => ({
     id: str(r.id) ?? `r${i + 1}`, name: str(r.name) ?? `위험률 ${i + 1}`, role: roleOf(r.role),
+    ...(Number.isInteger(r.durs) && (r.durs as number) > 0 ? { durs: r.durs as number } : {}),
     ...(str(r.source) ? { source: str(r.source) } : {}), ...(str(r.adjustment) ? { adjustment: str(r.adjustment) } : {}),
   }));
 
@@ -415,6 +416,10 @@ export function mergeSpec(current: MethodSpec, parsed: MethodSpec, evidence: Evi
       }
       idMap.set(r.id, hit.id);
       if (hit.role !== r.role) { changes.push(`rates "${hit.name}" 유형: ${hit.role} → ${r.role}`); hit.role = r.role; }
+      if (opt.standard && hit.durs !== r.durs) {     // 2차원 위험률의 경과 열 수 — 표 칸 "별첨 — 진단 나이 × 경과 0 ~ N년"
+        changes.push(`rates "${hit.name}" 경과 열: ${hit.durs ?? "—"} → ${r.durs ?? "—"}`);
+        if (r.durs) hit.durs = r.durs; else delete hit.durs;
+      }
       if (opt.standard) {
         // 표준 양식은 근거·출처 칸이 곧 조건이다 — 고친 것도 지운 것도 알린다(예전에는 말없이 바뀌어 "바뀐 곳 없음" 으로 보였다)
         if ((r.source ?? "") !== (hit.source ?? "") && !/^시트 /.test(r.source ?? "")) {

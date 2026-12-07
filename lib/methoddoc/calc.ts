@@ -23,7 +23,7 @@
  */
 import { benefitModels, flowAfter, isMethodExpenses, rateSymbols, survivorModels, waitLabel, withFormulas, type BenefitModel, type SurvivorModel } from "./formulas";
 import { savingsTerm } from "./savings";
-import { benefitAmount, coverYears, yearTerm, rateTable, unitOf, WHOLE_LIFE_AGE, type FormulaSpec, type MethodSpec, type RateRef, type Sex } from "./spec";
+import { benefitAmount, coverYears, flatRates, yearTerm, rateTable, unitOf, WHOLE_LIFE_AGE, type FormulaSpec, type MethodSpec, type RateRef, type Sex } from "./spec";
 
 // ── 식 읽기 ──────────────────────────────────────────────────────────────────
 export type Node =
@@ -547,14 +547,14 @@ export const AFTER_Q = "q^{(발생후)}";
  */
 function afterGrid(spec: MethodSpec, b: MethodSpec["benefits"][number], c: CalcContract, n: number, missing: string[]): { known2: Record<string, number[][]>; src: NonNullable<CalcGrid["rates"]> } | undefined {
   const af = flowAfter(b);
-  if (!af?.death || !af.rateIds.length) return undefined;
+  if (!(af?.death || af?.live) || !af.rateIds.length) return undefined;
   const byAge = (id: string) => {
     const r = spec.rates.find((x) => x.id === id), t = r && rateTable(r, c.sex);
     if (!t?.ages.length) { if (r && !missing.includes(r.name)) missing.push(r.name); return new Map<number, number>(); }
     return new Map(t.ages.map((a, k) => [a, t.values[k]]));
   };
   const qs = af.rateIds.map(byAge), U = qs.length - 1, ult = af.ultimate ? byAge(af.ultimate) : undefined;
-  const S = Math.max(n, af.death.years ?? 0), name = (id: string) => spec.rates.find((x) => x.id === id)?.name ?? id;
+  const S = Math.max(n, af.death?.years ?? 0, af.live ? af.live.fixed + af.live.years : 0), name = (id: string) => spec.rates.find((x) => x.id === id)?.name ?? id;
   return { src: { cols: af.rateIds.map(name), ...(af.ultimate ? { ultimate: name(af.ultimate) } : {}), S }, known2: { [AFTER_Q]: Array.from({ length: n + 1 }, (_, t) => Array.from({ length: S }, (_, s) => {
     const age = c.age + t;
     return (s <= U ? qs[s].get(age) : ult ? ult.get(age + s) : qs[U].get(age + s - U)) ?? 0;
@@ -617,6 +617,7 @@ function premiumOf(mo: Model, amount: number) {
  * 보장금액 = 가입금액 × 배수는 맨 뒤(담보 보험료)에서만 곱한다 — 그 앞은 모두 1원당이다.
  */
 export function computeSpec(spec: MethodSpec, contract: CalcContract = CALC_DEFAULT): CalcResult {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const formulas = withFormulas(spec).formulas;
   const out: CalcResult = { contract, benefits: [], premium: 0, missingRates: [], errors: [] };
   const sav = !!spec.savings;
@@ -676,6 +677,7 @@ export function computeByPayMethod(spec: MethodSpec, contract: CalcContract): { 
  * 기간은 그 lx 를 쓰는 담보의 보장기간 가운데 가장 긴 것(쓰는 담보가 없으면 종신까지)
  */
 export function survivorTables(spec: MethodSpec, contract: CalcContract = CALC_DEFAULT): { id: string; k: number; label: string; ages: number[]; l: number[]; D: number[]; N: number[]; error?: string }[] {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const formulas = withFormulas(spec).formulas;
   return survivorModels(spec).map((sv) => {
     const users = sv.benefitIdx.map((i) => spec.benefits[i]);
@@ -830,6 +832,7 @@ function refsOf(node: Node, out: { name: string; idx?: Node }[] = []): { name: s
  * 열 하나를 세우지 못해도(예: 고친 식이 모르는 기호를 가리킴) 그 열만 빼고 나머지는 낸다.
  */
 export function calcSheets(spec: MethodSpec, contract: CalcContract = CALC_DEFAULT): CalcSheets {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   if (spec.savings) return savingsSheets(spec, contract);
   const formulas = withFormulas(spec).formulas;
   const out: CalcSheets = { contract, sheets: [], premium: 0, per100k: 0, missingRates: [] };
@@ -1010,6 +1013,7 @@ function savingsModel(spec: MethodSpec, contract: CalcContract, scenario: Saving
 
 /** 적립형 한 예시 — 해마다 납입누계 · 계약자적립액 · 환급금 · 환급률 · 사망보험금(원 = 1원당 값 × 기본보험료, 원 미만 반올림) */
 export function computeSavings(spec: MethodSpec, contract: CalcContract, scenario: SavingsScenario = "credited"): SavingsResult {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const G = contract.basePremium ?? BASE_PREMIUM_DEFAULT;
   const label = SAVINGS_SCENARIOS.find((x) => x.id === scenario)!.label;
   const { mo, n, rate, missing } = savingsModel(spec, contract, scenario);

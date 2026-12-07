@@ -153,13 +153,14 @@ describe("보험료 계산 → 엑셀 수식", () => {
     expect([got.per100k, got.premium]).toEqual([424, 342500]);
   });
 
-  it("생활비암 — 식을 적은 합성은 머리에 (조정), 이어진 현가는 SUMPRODUCT 한 번", async () => {
+  it("생활비암 — 식을 적은 합성은 머리에 (조정), 2차원 발생후 사망률로 센 a^{(생존)} 은 값 열", async () => {
     const s0 = yamlToSpec(SAMPLES.find((s) => s.id === "livingCancer")!.yaml).spec;
     const sp = attachTables(s0, sampleSheet(s0.rates, BASE_RATES_CSV));
     const fs = await unzip(calcWorkbook(sp, { ...contract, payYears: 15 }));
     const sh = new TextDecoder().decode(fs.get("xl/worksheets/sheet3.xml")!);
     expect(sh).toMatch(/<c r="[A-Z]+2"[^>]*><is><t[^>]*>R\^\{\(2\)\} [^<]*\(조정\)<\/t>/);
-    expect(unesc(sh)).toMatch(/SUMPRODUCT\([A-Z]+\d+:[A-Z]+\d+,\(v_disc\)\^\{5,6,7,8,9\}\)/);
+    // 진단 나이 × 경과의 격자(l^{(발생후)})는 한 해 한 줄에 담을 수 없어 그 열을 값으로 싣는다(재계산 차이 0 — scripts/check-calc-xlsx.ps1)
+    expect(sh).toMatch(/<c r="([A-Z]+)2"[^>]*><is><t[^>]*>a\^\{\(생존\)\}/);
     expect(new TextDecoder().decode(fs.get("xl/comments3.xml")!)).toContain("(조정)");
   });
 

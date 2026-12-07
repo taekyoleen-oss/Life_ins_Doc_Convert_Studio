@@ -3,7 +3,7 @@ import { STEPS, pyName, sheetParts } from "./calc-py";
 import { calcBook } from "./calc-xlsx";
 import { writeXlsx } from "./xlsx";
 import { cpSafe, vbaBytes, vbaProject } from "./vba-project";
-import { rateTable, type MethodSpec } from "./spec";
+import { flatRates, rateTable, type MethodSpec } from "./spec";
 
 /**
  * 보험료 계산 → 엑셀 VBA 모듈(.bas). 파이썬 일괄 산출(calc-py.ts)과 **같은 원천 · 같은 차례**다 —
@@ -187,6 +187,7 @@ interface Block { lines: string[]; locals: string[] }
  * 진입점: LifeCalc_Run(계산 + [VBA 결과] 시트) · LifeCalc_Compute(계산만 — 결과는 rs* 배열)
  */
 export function calcVba(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): { text: string; warnings: string[] } {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const warnings: string[] = [];
   const sheets = calc.sheets.filter((s) => !s.error);
   const sav = !!spec.savings;
@@ -635,6 +636,7 @@ export { vbaBytes };
 
 /** 엑셀 수식 시트 + VBA 모듈을 한 파일(.xlsm)로 — 매크로를 켜면 [개발 도구] → [매크로] → LifeCalc_Run */
 export function calcXlsm(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): { bytes: Uint8Array; warnings: string[] } {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const vba = calcVba(spec, contract, calc);
   const { sheets, names } = calcBook(spec, calc);
   const bin = vbaProject([{ name: VBA_MODULE, code: vba.text }], sheets.length);

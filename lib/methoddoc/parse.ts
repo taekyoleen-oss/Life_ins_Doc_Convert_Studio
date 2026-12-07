@@ -258,16 +258,19 @@ export function parseMethodDoc(input: ExtractedDoc, opt: ParseOptions = {}): Par
       if (role === "lapse") continue;
       const src = srcCol >= 0 ? (row[srcCol] ?? "").trim() : "";
       const sym = idCol >= 0 ? (row[idCol] ?? "").trim() : "";
+      // 2차원 위험률 — 표 칸 "별첨 — 진단 나이 × 경과 0 ~ N년"
+      const dm = /경과\s*0\s*~\s*(\d+)\s*년/.exec(row[head.length - 1] ?? ""), durs = dm ? Number(dm[1]) + 1 : undefined;
       const already = spec.rates.find((r) => r.name === name);
       // 표가 가장 정확하다 — 본문에서 이름만 먼저 주운 계열도 기호·유형을 표대로 맞춘다
       if (already) {
         if (sym && sym !== "—" && !spec.rates.some((r) => r !== already && r.id === sym)) already.id = sym;
         if (roleCol >= 0) already.role = role;
         if (srcCol >= 0) already.source = src && src !== "—" ? src : undefined;
+        if (durs) already.durs = durs;
         continue;
       }
       const id = sym && sym !== "—" && !spec.rates.some((r) => r.id === sym) ? sym : `r${spec.rates.length + 1}`;
-      spec.rates.push({ id, name, role, source: src && src !== "—" ? src : undefined });
+      spec.rates.push({ id, name, role, ...(durs ? { durs } : {}), source: src && src !== "—" ? src : undefined });
       evidence.push({ path: `rates[${spec.rates.length - 1}]`, label: "위험률", value: name,
         raw: row.filter(Boolean).join(" | ").slice(0, 140), source: `표 ${ti + 1}`, confidence: "high" });
     }

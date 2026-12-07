@@ -1131,9 +1131,9 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await lc.waitForTimeout(400);
   const af = (l) => `.card[data-card=B02] [aria-label='${l}']`;
   const afHead = await lc.$$eval(".doc-body table", (ts) => { const t = ts.find((x) => x.textContent.includes("생존보장 지급률")); return t ? [...t.querySelectorAll("tr")].map((r) => r.textContent.replace(/\s+/g, " ").trim()) : []; });
-  ok("생활비암보험 B02 발생후 보장: 생존보장 10% · 확정 5년 + 생존 5년 · 사망보장 없음 · 발생후 사망률 9개 · 만기 0.3배, 산출방법서 마. 보장에 발생후 보장 표",
+  ok("생활비암보험 B02 발생후 보장: 생존보장 10% · 확정 5년 + 생존 5년 · 사망보장 없음 · 발생후 사망률 하나(2차원 qd) · 만기 0.3배, 산출방법서 마. 보장에 발생후 보장 표",
     (await lc.inputValue(af("생존보장 지급률"))) === "0.1" && (await lc.inputValue(af("확정기간 (년)"))) === "5" && (await lc.inputValue(af("생존기간 (년)"))) === "5"
-    && (await lc.locator(af("사망보장 배수")).count()) === 0 && (await lc.locator(".card[data-card=B02] details input[type=checkbox]:checked").count()) === 9
+    && (await lc.locator(af("사망보장 배수")).count()) === 0 && (await lc.locator(".card[data-card=B02] details input[type=checkbox]:checked").count()) === 1
     && (await lc.inputValue(af("만기 지급 배수"))) === "0.3" && afHead.length === 2 && afHead[1].includes("10%") && afHead[1].includes("보험기간") === false,
     afHead.join(" / "));
   await lc.fill(af("확정기간 (년)"), "3");

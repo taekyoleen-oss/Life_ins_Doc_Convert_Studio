@@ -30,8 +30,8 @@ const Q = `  - id: q
     role: death
     source: 경험생명표(가상) 사망률`;
 
-/** 리필종신보험 — 주요암 발생후 사망률(진단 나이별 경과 0 ~ 19년, 19년이 종국)과 진단 뒤 사망보험금 현가의 거슬러 올라가는 식 */
-const QD = Array.from({ length: 20 }, (_, r) => `  - { id: qd${r}, name: 주요암 발생후 사망률 경과${r}년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 ${r}년째 (진단 나이별) }`).join("\n");
+/** 주요암 발생후 사망률 — 2차원 위험률 하나(진단 나이 × 경과 0 ~ durs−1 년, 위험률 표의 열 「… 경과k년(남/여)」 에 잇는다) */
+const QD = (durs: number) => `  - { id: qd, name: 주요암 발생후 사망률, role: other, durs: ${durs}, source: 경험생명표(가상) 주요암 발생후 사망률 (진단 나이 × 경과) }`;
 
 export interface Sample { id: string; label: string; hint: string; yaml: string }
 
@@ -508,15 +508,7 @@ rates:                # 사망률 없음 — 주요암 발생 뒤의 사망만 �
   - { id: pt, name: 갑상선암 발생비율, role: other, source: 경험생명표(가상) 갑상선암 발생비율 (암 발생 가운데 그 암의 몫) }
   - { id: pk, name: 기타피부암 발생비율, role: other, source: 경험생명표(가상) 기타피부암 발생비율 (암 발생 가운데 그 암의 몫) }
   - { id: pc, name: 대장점막내암 발생비율, role: other, source: 경험생명표(가상) 대장점막내암 발생비율 (암 발생 가운데 그 암의 몫) }
-  - { id: qd0, name: 주요암 발생후 사망률 경과0년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 0년째 (진단 나이별) }
-  - { id: qd1, name: 주요암 발생후 사망률 경과1년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 1년째 (진단 나이별) }
-  - { id: qd2, name: 주요암 발생후 사망률 경과2년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 2년째 (진단 나이별) }
-  - { id: qd3, name: 주요암 발생후 사망률 경과3년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 3년째 (진단 나이별) }
-  - { id: qd4, name: 주요암 발생후 사망률 경과4년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 4년째 (진단 나이별) }
-  - { id: qd5, name: 주요암 발생후 사망률 경과5년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 5년째 (진단 나이별) }
-  - { id: qd6, name: 주요암 발생후 사망률 경과6년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 6년째 (진단 나이별) }
-  - { id: qd7, name: 주요암 발생후 사망률 경과7년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 7년째 (진단 나이별) }
-  - { id: qd8, name: 주요암 발생후 사망률 경과8년, role: other, source: 경험생명표(가상) 주요암 발생후 사망률 — 진단 뒤 8년째 (진단 나이별) }
+${QD(9)}
 expenses:             # α_P 는 기준연납순보험료의 5% × min(n, 20) — 엔진이 α_P × min(n, 20)/20 으로 줄이므로 1배로 적는다
   - { group: 계약체결비용, symbol: α_S, basis: 보험가입금액, rate: 27/1000, phase: 초년도 }
   - { group: 계약체결비용, symbol: α_P, basis: 기준연납순보험료, times: 1배, phase: 초년도 }
@@ -553,7 +545,7 @@ benefits:
     exitRateIds: [ca, pb, pt, pk, pc]
     after:            # 발생후 보장 — 진단 뒤 매월 가입금액의 10% 를 확정 5년 + 생존 5년(주요암 발생후 사망률 경과 0 ~ 8년, 8년이 종국)
       live: { ratio: 10%, fixed: 5, years: 5 }
-      rateIds: [qd0, qd1, qd2, qd3, qd4, qd5, qd6, qd7, qd8]
+      rateIds: [qd]
     maturity: 0.3     # 만기까지 주요암이 없으면 가입금액의 30% (건강관리자금)
 surrender:
   deductionYears: 7
@@ -603,7 +595,7 @@ ${Q}
   - { id: pt, name: 갑상선암 발생비율, role: other, source: 경험생명표(가상) 갑상선암 발생비율 (암 발생 가운데 그 암의 몫) }
   - { id: pk, name: 기타피부암 발생비율, role: other, source: 경험생명표(가상) 기타피부암 발생비율 (암 발생 가운데 그 암의 몫) }
   - { id: pc, name: 대장점막내암 발생비율, role: other, source: 경험생명표(가상) 대장점막내암 발생비율 (암 발생 가운데 그 암의 몫) }
-${QD}
+${QD(20)}
 ${EXPENSES}
 combos:               # 사망과 주요암은 같은 해 겹치는 몫의 절반을 뺀다(앱 규칙): Q = q + R − q·R/2 — 주요암 발생률 R 은 발생비율로 적어 합성 식으로 둔다
   - id: c1
@@ -637,7 +629,7 @@ benefits:
       death:
         multiple: 0.5 # ④ 리필사망보험금 50% (보험기간 끝까지)
       refund: true    # 첫해 진단자는 덜 준 50% 를 진단 뒤 사망 때 더 준다(⑤)
-      rateIds: [${Array.from({ length: 20 }, (_, r) => `qd${r}`).join(", ")}]
+      rateIds: [qd]
       ultimate: q     # 경과 20년부터는 일반 사망률(그때 나이) — 진단 나이 × 경과 2차원 표로 종신까지
     parts:            # 같은 보험료로 함께 내는 사망 급부 — ① 일반 사망 50% · ② 주요암 미발생 사망 100%
       - { name: 일반 사망, survivorId: s1, rateId: q, ratio: 0.5 }

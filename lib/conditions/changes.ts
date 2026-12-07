@@ -131,13 +131,15 @@ function slots(current: MethodSpec, next: MethodSpec): Slot[] {
   for (const [from, to] of renames) {
     out.push({ id: `rates.${to}.id`, group: "위험률", label: `${rname(to)} — 기호`, before: from, after: to, kind: "고침", apply: (o) => { if (!o.rates.some((r) => r.id === to)) renameRate(o, from, to); } });
   }
-  list((s) => s.rates.map((r) => ({ id: r.id, name: r.name, role: r.role, source: r.source, adjustment: r.adjustment })), (s, v) => {
+  list((s) => s.rates.map((r) => ({ id: r.id, name: r.name, role: r.role, durs: r.durs, source: r.source, adjustment: r.adjustment })), (s, v) => {
     // 값 표(table · tables)는 지금 조건의 것을 지킨다
     s.rates = (v ?? []).map((r) => ({ ...(rateIn(s, r.id) ?? {}), ...r, id: rateIn(s, r.id)?.id ?? r.id }));
   }, (r) => r.id, (r, kind) => ({ id: `rates.${r.id}`, group: "위험률", label: `위험률 ${r.name}`, text: `${r.name} (기호 ${r.id} · ${RATE_ROLE_LABEL[r.role]})`, late: kind === "뺌" }), (a, b) => {
     const at = (o: MethodSpec) => rateIn(o, b.id);
     if (a.name !== b.name) out.push({ id: `rates.${b.id}.name`, group: "위험률", label: `위험률 ${b.id} — 이름`, before: a.name, after: b.name, kind: "고침", apply: (o) => { const r = at(o); if (r) r.name = b.name; } });
     if (a.role !== b.role) out.push({ id: `rates.${b.id}.role`, group: "위험률", label: `${b.name} — 유형`, before: RATE_ROLE_LABEL[a.role], after: RATE_ROLE_LABEL[b.role], kind: "고침", apply: (o) => { const r = at(o); if (r) r.role = b.role; } });
+    if (a.durs !== b.durs) out.push({ id: `rates.${b.id}.durs`, group: "위험률", label: `${b.name} — 경과 열 수 (2차원)`, before: a.durs ? `${a.durs}열` : "—", after: b.durs ? `${b.durs}열` : "—", kind: !a.durs ? "더함" : !b.durs ? "뺌" : "고침",
+      apply: (o) => { const r = at(o); if (!r) return; if (b.durs) r.durs = b.durs; else delete r.durs; } });
     for (const [k, label] of [["source", "근거·출처"], ["adjustment", "보정"]] as const) {
       if ((a[k] ?? "") !== (b[k] ?? "")) out.push({ id: `rates.${b.id}.${k}`, group: "위험률", label: `${b.name} — ${label}`, before: a[k] || "—", after: b[k] || "—", kind: !a[k] ? "더함" : !b[k] ? "뺌" : "고침",
         apply: (o) => { const r = at(o); if (!r) return; if (b[k]) r[k] = b[k]; else delete r[k]; } });

@@ -12,7 +12,8 @@ import type { MethodSpec, RateRef, RateRole, Sex } from "./methoddoc/spec";
  */
 
 export interface Sheet { name: string; head: string[]; rows: string[][] }
-export type ColMap = { to: "skip" } | { to: "age" } | { to: "rate"; rateId: string; sex?: Sex };
+/** dur — 2차원 위험률(RateRef.durs)의 경과 열 */
+export type ColMap = { to: "skip" } | { to: "age" } | { to: "rate"; rateId: string; sex?: Sex; dur?: number };
 export interface SheetState { sheet: Sheet; map: ColMap[] }
 
 export const colLetter = (i: number): string => (i >= 26 ? colLetter(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + (i % 26));
@@ -167,7 +168,13 @@ export function sheetFromDoc(doc: ExtractedDoc, name: string): Sheet | null {
 }
 
 /** 열 이름으로 처음 잇기: 연령 열 하나, 이름이 같거나 겹치는 위험률 */
-export function autoMap(sheet: Sheet, rates: Pick<RateRef, "id" | "name">[]): ColMap[] {
+/** 2차원 위험률의 경과 열 — "주요암 발생후 사망률 경과3년" → { name: "주요암 발생후 사망률", dur: 3 } (경과 표시가 없으면 dur 없음) */
+export function splitDur(base: string): { name: string; dur?: number } {
+  const d = /^(.*?)\s*경과\s*(\d+)\s*년$/.exec(base);
+  return d ? { name: d[1], dur: Number(d[2]) } : { name: base };
+}
+
+export function autoMap(sheet: Sheet, rates: Pick<RateRef, "id" | "name" | "durs">[]): ColMap[] {
   let age = sheet.head.findIndex(isAgeHead);
   if (age < 0) {    // 머리글이 없으면 첫 열이 0~130 정수로 늘어나면 연령으로 본다
     const v = sheet.rows.map((r) => cellNum(r[0] ?? ""));
@@ -175,10 +182,14 @@ export function autoMap(sheet: Sheet, rates: Pick<RateRef, "id" | "name">[]): Co
   }
   const exact = (r: Pick<RateRef, "id" | "name">, key: string) => norm(r.id) === key || norm(r.name) === key;
   const keys = sheet.head.map((h) => norm(baseName(h)));
-  // 이름이 꼭 맞는 열이 있는 위험률은 부분 일치로 잇지 않는다 — "주요암 발생후 사망률 경과0년" 에 사망률 열이 붙지 않게
-  const loose = rates.filter((r) => !keys.some((k) => exact(r, k)));
+  // 이름이 꼭 맞는 열이 있는 위험률과 2차원 위험률(경과 열로만 잇는다)은 부분 일치로 잇지 않는다 — 주요암 발생후 사망률에 사망률 열이 붙지 않게
+  const loose = rates.filter((r) => !r.durs && !keys.some((k) => exact(r, k)));
   return sheet.head.map((h, i): ColMap => {
     if (i === age) return { to: "age" };
+    // 2차원 위험률의 경과 열 — "주요암 발생후 사망률 경과3년(남)"
+    const d = splitDur(baseName(h));
+    const two = d.dur !== undefined && rates.find((r) => r.durs && d.dur! < r.durs && exact(r, norm(d.name)));
+    if (two) return { to: "rate", rateId: two.id, dur: d.dur, ...(sexOf(h) ? { sex: sexOf(h) } : {}) };
     const key = keys[i];
     const hit = rates.find((r) => exact(r, key))
       ?? (key.length >= 2 ? loose.find((r) => norm(r.name).includes(key) || key.includes(norm(r.name))) : undefined);
@@ -259,13 +270,13 @@ export function unlinkRate(st: SheetState | null, id: string): SheetState | null
 
 /** 값 표가 없는(열이 없거나 열이 비어 있는) 위험률 — 계산하는 앱에서 0 이 된다. 화면이 알려 준다 */
 export const ratesWithoutTable = (withTables: MethodSpec) =>
-  withTables.rates.filter((r) => r.role !== "lapse" && !(r.tables?.M?.ages.length || r.tables?.F?.ages.length || r.table?.ages.length));
+  withTables.rates.filter((r) => r.role !== "lapse" && !(r.tables?.M?.ages.length || r.tables?.F?.ages.length || r.table?.ages.length || r.durTables?.some((t) => t.M?.ages.length || t.F?.ages.length)));
 
 /**
  * 샘플 조건에 딸려 오는 위험률 표 — 견본 CSV 에서 그 조건의 위험률과 이름이 맞는 열만(연령 + 이은 열) 남긴다.
  * 첫 화면·[샘플] 이 조건·산출방법서·위험률 표를 한 세트로 보여 주기 위한 것. 맞는 열이 없으면 null
  */
-export function sampleSheet(rates: Pick<RateRef, "id" | "name">[], csv: string, name = "기본 위험률 표"): SheetState | null {
+export function sampleSheet(rates: Pick<RateRef, "id" | "name" | "durs">[], csv: string, name = "기본 위험률 표"): SheetState | null {
   const sh = sheetFromText(name, csv);
   const map = autoMap(sh, rates);
   const keep = map.flatMap((m, i) => (m.to === "skip" ? [] : [i]));
@@ -282,15 +293,15 @@ export function sanitizeSheet(raw: unknown): SheetState | null {
   const map = head.map((_, i): ColMap => {
     const m = s.map?.[i] as ColMap | undefined;
     if (m?.to === "age") return m;
-    if (m?.to === "rate" && typeof m.rateId === "string") return { to: "rate", rateId: m.rateId, ...(m.sex === "M" || m.sex === "F" ? { sex: m.sex } : {}) };
+    if (m?.to === "rate" && typeof m.rateId === "string") return { to: "rate", rateId: m.rateId, ...(m.sex === "M" || m.sex === "F" ? { sex: m.sex } : {}), ...(Number.isInteger(m.dur) ? { dur: m.dur } : {}) };
     return { to: "skip" };
   });
   return { sheet: { name: String(sh.name ?? "위험률 표"), head, rows: sh.rows.map((r) => head.map((_, i) => String(r?.[i] ?? ""))) }, map };
 }
 
 /** 위험률마다 실제로 쓰는 열 — 남 열 하나 · 여 열 하나, 성별 열이 없으면 공통 열(없으면 첫 열) 하나 */
-export function usedColumns(st: SheetState, rateId: string): { M?: number; F?: number; any?: number } {
-  const cols = st.map.flatMap((m, i) => (m.to === "rate" && m.rateId === rateId ? [{ sex: m.sex, i }] : []));
+export function usedColumns(st: SheetState, rateId: string, dur?: number): { M?: number; F?: number; any?: number } {
+  const cols = st.map.flatMap((m, i) => (m.to === "rate" && m.rateId === rateId && m.dur === dur ? [{ sex: m.sex, i }] : []));
   const M = cols.find((c) => c.sex === "M")?.i, F = cols.find((c) => c.sex === "F")?.i;
   if (M !== undefined || F !== undefined) return { M, F };
   return cols.length ? { any: (cols.find((c) => !c.sex) ?? cols[0]).i } : {};
@@ -303,6 +314,10 @@ export function linkNote(st: SheetState | null, withTables: MethodSpec, rateId: 
   const cols = st?.map.flatMap((m, i) => (m.to === "rate" && m.rateId === rateId ? [`${colLetter(i)}${m.sex ? `(${sexName(m.sex)})` : ""}`] : [])) ?? [];
   if (!cols.length) return undefined;
   const r = withTables.rates.find((x) => x.id === rateId);
+  if (r?.durs) {    // 2차원 — 열이 경과 × 성별만큼이라 수만
+    const t = r.durTables?.find((x) => x.M || x.F), t1 = t?.M ?? t?.F;
+    return `표: ${cols.length}열(경과 0~${r.durs - 1}년${r.durTables?.some((x) => x.F) && r.durTables?.some((x) => x.M) ? " · 남·여" : ""}) → ${t1 ? `${t1.ages[0]}~${t1.ages[t1.ages.length - 1]}세 ${t1.ages.length}행` : "값이 비어 있습니다"}`;
+  }
   const t = r?.tables?.M ?? r?.tables?.F ?? r?.table;
   const who = r?.tables ? (["M", "F"] as const).filter((x) => r.tables?.[x]).map(sexName).join("·") : sexName(r?.table?.sex);
   const age = st?.map.some((m) => m.to === "age");
@@ -321,7 +336,7 @@ export function sheetFromSpec(spec: MethodSpec, name: string): SheetState | null
       name, head: ["연령", ...g.cols.map((c) => c.head)],
       rows: g.ages.map((a) => [String(a), ...g.cols.map((c) => { const i = c.t.ages.indexOf(a); return i < 0 ? "" : String(c.t.values[i]); })]),
     },
-    map: [{ to: "age" }, ...g.cols.map((c): ColMap => ({ to: "rate", rateId: c.r.id, ...(c.sex ? { sex: c.sex } : {}) }))],
+    map: [{ to: "age" }, ...g.cols.map((c): ColMap => ({ to: "rate", rateId: c.r.id, ...(c.sex ? { sex: c.sex } : {}), ...(c.dur !== undefined ? { dur: c.dur } : {}) }))],
   };
 }
 
@@ -340,6 +355,15 @@ export function attachTables(spec: MethodSpec, st: SheetState | null): MethodSpe
   };
   let touched = false;
   const rates = spec.rates.map((r): RateRef => {
+    if (r.durs) {     // 2차원 — 경과마다 남·여 한 벌씩
+      const durTables = Array.from({ length: r.durs }, (_, k) => {
+        const u = usedColumns(st, r.id, k), M = u.M !== undefined ? read(u.M) : u.any !== undefined ? read(u.any) : undefined, F = u.F !== undefined ? read(u.F) : undefined;
+        return { ...(M ? { M } : {}), ...(F ? { F } : {}) };
+      });
+      if (!durTables.some((t) => t.M || t.F)) return r;
+      touched = true;
+      return { ...r, durTables };
+    }
     const u = usedColumns(st, r.id);
     if (u.any !== undefined) {
       const t = read(u.any);

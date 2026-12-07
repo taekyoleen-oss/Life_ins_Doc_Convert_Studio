@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { calcSheets, computeSpec } from "@/lib/methoddoc/calc";
-import { rateTable } from "@/lib/methoddoc/spec";
+import { flatRates, rateTable } from "@/lib/methoddoc/spec";
 import { SAMPLES } from "@/lib/samples";
 import { attachTables, sampleSheet } from "@/lib/sheet";
 
@@ -15,11 +15,12 @@ import { attachTables, sampleSheet } from "@/lib/sheet";
  */
 const spec0 = yamlToSpec(SAMPLES.find((s) => s.id === "refillWhole")!.yaml).spec;
 const spec = attachTables(spec0, sampleSheet(spec0.rates, BASE_RATES_CSV));
+const flat = flatRates(spec);    // 2차원 위험률 qd → 경과마다의 열 qd0 … qd19
 const contract = { sex: "M" as const, age: 40, payYears: 20, freq: 12, sumAssured: 1e8 };
 
 /** 강의 식을 앱과 따로 — 표의 값으로 바로 센다 (l 은 100,000 명 기준) */
 function direct(age: number, sex: "M" | "F") {
-  const r = (id: string, a: number) => { const tb = rateTable(spec.rates.find((x) => x.id === id)!, sex)!; return tb.values[tb.ages.indexOf(a)] ?? 0; };
+  const r = (id: string, a: number) => { const tb = rateTable(flat.rates.find((x) => x.id === id)!, sex)!; return tb.values[tb.ages.indexOf(a)] ?? 0; };
   const v = 1 / 1.0285, n = 110 - age + 1;
   const qd = (s: number, k: number) => (s <= 19 ? r(`qd${s}`, k) : r("q", k + s));   // 경과 20년부터 일반 사망률(그때 나이)
   /** 진단 나이 x+t, 진단 뒤 사망보험금 1원의 진단 시점 현가 — 보험기간(t + s < n) 안의 사망만 */

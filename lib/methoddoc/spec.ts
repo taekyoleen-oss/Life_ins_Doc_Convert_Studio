@@ -37,6 +37,35 @@ export interface RateRef {
   table?: { ages: number[]; values: number[]; sex?: Sex };
   /** 남·여 표. 계산하는 앱이 피보험자 성별로 고른다(rateTable) */
   tables?: Partial<Record<Sex, { ages: number[]; values: number[] }>>;
+  /**
+   * 2차원 위험률(진단 나이 × 경과 — 주요암 발생후 사망률 등)의 경과 열 수. 있으면 값은 table · tables 가 아니라 durTables[경과] 에 있다
+   * (위험률 표의 열 "<이름> 경과k년(남)" — sheet.ts autoMap 이 잇는다). 계산은 flatRates 로 경과마다의 1차원 위험률로 펴서 한다
+   */
+  durs?: number;
+  durTables?: Partial<Record<Sex, { ages: number[]; values: number[] }>>[];
+}
+
+/** 2차원 위험률의 경과 k 열 이름 — 위험률 표 · 별첨 머리글 · 계산(파이썬 · VBA · 엑셀)의 열 이름 */
+export const durName = (name: string, k: number) => `${name} 경과${k}년`;
+
+/**
+ * 2차원 위험률을 경과마다의 1차원 위험률(id <id>k · 이름 "<이름> 경과k년")로 편 조건 — 계산 입구(calc · 파이썬 · VBA · 엑셀)가 쓴다.
+ * 발생후 사망률(after.rateIds)도 그 열들로 편다. 2차원 위험률이 없으면 그대로(같은 객체)
+ */
+export function flatRates(spec: MethodSpec): MethodSpec {
+  if (!spec.rates.some((r) => r.durs)) return spec;
+  const ids = new Map<string, string[]>();
+  const rates = spec.rates.flatMap((r): RateRef[] => {
+    if (!r.durs) return [r];
+    const cols = Array.from({ length: r.durs }, (_, k): RateRef => {
+      const t = r.durTables?.[k] ?? {};
+      return { id: `${r.id}${k}`, name: durName(r.name, k), role: r.role, ...(t.M || t.F ? { tables: t, table: t.M ? { ...t.M, sex: "M" as Sex } : { ...t.F!, sex: "F" as Sex } } : {}) };
+    });
+    ids.set(r.id, cols.map((c) => c.id));
+    return cols;
+  });
+  const benefits = spec.benefits.map((b) => (b.after?.rateIds.some((id) => ids.has(id)) ? { ...b, after: { ...b.after, rateIds: b.after.rateIds.flatMap((id) => ids.get(id) ?? [id]) } } : b));
+  return { ...spec, rates, benefits };
 }
 
 /** 사업비 한 줄 — 산출방법서의 사업비 표를 그대로 담는다 */

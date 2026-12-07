@@ -1,5 +1,5 @@
 import { calcSheets, evalIndex, roundDigits, sheetsByUnit, type CalcContract, type CalcGrid, type CalcSheet, type CalcSheets, type Equation, type Node } from "./calc";
-import { rateTable, type MethodSpec } from "./spec";
+import { flatRates, rateTable, type MethodSpec } from "./spec";
 import { zipStore } from "./docx";
 
 /**
@@ -309,6 +309,7 @@ const HELPERS = [
 
 /** 지금 조건·계약의 계산을 파이썬 셀로 — 산출 단계(모듈)마다 한 셀. 첫 셀이 공통 입력, 마지막 셀이 합계와 견줄 값 */
 export function calcPython(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): PyCell[] {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   if (spec.savings) return savingsPython(spec, contract, calc.sheets);
   const units = sheetsByUnit(calc);
   const first = calc.sheets[0];
@@ -479,6 +480,7 @@ const LOAD_INPUTS = [
  * 스크립트는 calcPython 과 같고, 계약·기초율의 값과 위험률 표만 파일에서 읽는다 — 파일을 고치면 결과가 바뀐다.
  */
 export function pythonBundle(spec: MethodSpec, contract: CalcContract, base: string, calc: CalcSheets = calcSheets(spec, contract)): Uint8Array {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const cells = calcPython(spec, contract, calc);
   const inputs: string[][] = [["이름", "값", "설명"]];
   let names: string[] = [];

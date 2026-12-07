@@ -7,7 +7,7 @@ import { calcVba, calcXlsm, vbaBytes, vbaNum } from "@/lib/methoddoc/calc-vba";
 import { calcSheets, computeSavings, SAVINGS_SCENARIOS, yearRows } from "@/lib/methoddoc/calc";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { SAMPLES } from "@/lib/samples";
-import { rateTable, type MethodSpec } from "@/lib/methoddoc/spec";
+import { flatRates, rateTable, type MethodSpec } from "@/lib/methoddoc/spec";
 import { attachTables, sampleSheet } from "@/lib/sheet";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 
@@ -24,7 +24,7 @@ const CSCRIPT = "C:/Windows/System32/cscript.exe";
 function toVbs(vba: string, sp: MethodSpec): string {
   let s = vba.replace(/\r\n/g, "\n").replace(/^Attribute .*\n/m, "");
   const loads = [...s.matchAll(/PfLoadCol (\w+), "(\S+) " & sx/g)].map((m) => {
-    const t = rateTable(sp.rates.find((r) => r.id === m[2])!, contract.sex)!;
+    const t = rateTable(flatRates(sp).rates.find((r) => r.id === m[2])!, contract.sex)!;   // 2차원 위험률은 경과마다의 열(qd0 …)로 편다
     return [`ReDim ${m[1]}(${Math.max(...t.ages)})`, ...t.ages.map((a, k) => `${m[1]}(${a}) = ${vbaNum(t.values[k])}`)].join("\n");
   });
   for (const p of ["LifeCalc_Run", "LifeCalc_Write", "PfSheet", "PfName", "PfSame", "PfReadBook", "PfNum", "PfLoadCol", "LoadRates"]) s = s.replace(new RegExp(`(Public|Private) (Sub|Function) ${p}\\b[\\s\\S]*?\\nEnd (Sub|Function)\\n`), "");

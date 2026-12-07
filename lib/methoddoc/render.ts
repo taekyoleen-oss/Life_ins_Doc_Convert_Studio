@@ -1,6 +1,6 @@
 import { amountLabel, benefitModels, comboModels, daysLabel, flowAfter, isFlow, pvbLines, rateSymbols, survivorModels, type BenefitModel } from "./formulas";
 import { guaranteeLabels, SAVE_AV, SAVE_PAYOUT, SAVE_PREMIUM } from "./savings";
-import { coverTerms, endAgeLabel, hasContract, hasProduct, RATE_ROLE_LABEL, unitNames, unitOf, type ExpenseItem, type MethodSpec, type ProductInfo, type RateRef, type Sex } from "./spec";
+import { coverTerms, durName, endAgeLabel, hasContract, hasProduct, RATE_ROLE_LABEL, unitNames, unitOf, type ExpenseItem, type MethodSpec, type ProductInfo, type RateRef, type Sex } from "./spec";
 
 /**
  * MethodSpec → 산출방법서. 앱에 딸리지 않는다(import 는 spec 하나뿐).
@@ -81,6 +81,8 @@ export function expenseRate(e: ExpenseItem): string {
 
 /** 위험률 표 칸 — "40~110세 71행 · 남·여" (값 표가 없으면 별첨) */
 function tableNote(r: RateRef): string {
+  // 2차원(진단 나이 × 경과) — 되읽기(parse)가 "경과 0 ~ N년" 으로 열 수를 되짚는다
+  if (r.durs) return `별첨 — 진단 나이 × 경과 0 ~ ${r.durs - 1}년`;
   const sexes = (["M", "F"] as const).filter((x) => r.tables?.[x]);
   const t = r.tables?.M ?? r.tables?.F ?? r.table;
   if (!t?.ages.length) return "별첨";
@@ -92,9 +94,11 @@ function tableNote(r: RateRef): string {
  * 값 표가 실린 위험률을 연령 × 열로 편 것 — 별첨 위험률 표(render)와 위험률 표 창(앱의 sheetFromSpec)이 같은 모양을 쓴다.
  * 남·여 두 벌(tables)이면 열 둘, 한 벌(table)이면 열 하나. 표가 하나도 없으면 null
  */
-export function rateGrid(spec: MethodSpec): { ages: number[]; cols: { i: number; r: RateRef; sex?: Sex; head: string; t: { ages: number[]; values: number[] } }[] } | null {
+export function rateGrid(spec: MethodSpec): { ages: number[]; cols: { i: number; r: RateRef; sex?: Sex; dur?: number; head: string; t: { ages: number[]; values: number[] } }[] } | null {
   const sexName = (s?: Sex) => (s === "M" ? "(남)" : s === "F" ? "(여)" : "");
-  const cols = spec.rates.flatMap((r, i) => {
+  const cols = spec.rates.flatMap((r, i): { i: number; r: RateRef; sex?: Sex; dur?: number; head: string; t: { ages: number[]; values: number[] } }[] => {
+    // 2차원 — 경과마다 남·여 열("<이름> 경과k년(남)")
+    if (r.durs) return (r.durTables ?? []).flatMap((dt, dur) => (["M", "F"] as const).flatMap((x) => (dt[x]?.ages.length ? [{ i, r, sex: x, dur, head: durName(r.name, dur) + sexName(x), t: dt[x]! }] : [])));
     const both = (["M", "F"] as const).flatMap((x) => (r.tables?.[x]?.ages?.length ? [{ i, r, sex: x as Sex | undefined, head: r.name + sexName(x), t: r.tables[x]! }] : []));
     return both.length ? both : r.table?.ages?.length ? [{ i, r, sex: r.table.sex, head: r.name + sexName(r.table.sex), t: r.table }] : [];
   });

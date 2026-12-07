@@ -69,7 +69,7 @@ const CASES: Case[] = [
   ["발생후 보장 — 확정 · 생존기간", "livingCancer", (s) => { s.benefits[0].after!.live = { ratio: 0.1, fixed: 3, years: 7 }; }, (s) => [`benefits.${s.benefits[0].id}.after`]],
   ["발생후 보장 — 사망보장 보험기간", "livingCancer", (s) => { s.benefits[0].after!.death = { multiple: 1 }; }, (s) => [`benefits.${s.benefits[0].id}.after`]],
   ["발생후 보장 — 사망보장 발생 뒤 N년", "livingCancer", (s) => { s.benefits[0].after!.death = { multiple: 0.5, years: 5 }; }, (s) => [`benefits.${s.benefits[0].id}.after`]],
-  ["발생후 보장 — 발생후 사망률 줄이기", "livingCancer", (s) => { s.benefits[0].after!.rateIds = s.benefits[0].after!.rateIds.slice(0, 6); }, (s) => [`benefits.${s.benefits[0].id}.after`]],
+  ["발생후 사망률 — 경과 열 줄이기 (2차원 위험률)", "livingCancer", (s) => { s.rates.find((r) => r.id === "qd")!.durs = 6; }, () => ["rates.qd.durs"]],
   ["만기 지급 배수", "livingCancer", (s) => { s.benefits[0].maturity = 0.5; }, (s) => [`benefits.${s.benefits[0].id}.maturity`]],
 ];
 

@@ -41,7 +41,7 @@ import { addEmptyColumn, attachTables, autoMap, linkGroups, linkNote, newRateId,
 import { DOC_PARTS, SECTION_OF, formulaSnippet, inlineSnippet, type FormulaSample } from "@/lib/snippets";
 import { buildPackage, isPackage, PACKAGE_EXT, readPackage } from "@/lib/package";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
-import { baseName, guessRole, mergeColumns, sampleSheet, setCell, setHead, sexOf, type ColMap } from "@/lib/sheet";
+import { baseName, splitDur, guessRole, mergeColumns, sampleSheet, setCell, setHead, sexOf, type ColMap } from "@/lib/sheet";
 
 /** 샘플은 조건 + 위험률 표 한 세트 — 기본 위험률 표(공개, 남·여)에서 그 조건의 위험률과 이름이 맞는 열만 */
 const sampleSet = (y: string) => ({ yaml: y, sheet: sampleSheet(yamlToSpec(y).spec.rates, BASE_RATES_CSV, "기본 위험률 표") });
@@ -207,6 +207,19 @@ export default function Studio() {
         setToast({ text: `${rw.label} 샘플이 강의 「보장별」 순서(발생자수 → 일시금 · 발생후 사망 + 함께 묶는 급부)와 약관의 주요암 · 2차원 발생후 사망률(경과 20년부터 일반 사망률)로 바뀌어 다시 열었습니다 — 예전 저장본은 [최근 작업]에 남겨 두었습니다`, kind: "ok" });
       }
       writeJson(SV9, 1);
+    }
+    // 주요암 발생후 사망률을 2차원 위험률 하나(qd — 진단 나이 × 경과)로 묶은 뒤(2026-12-07) — 경과마다 따로 적은 위험률(qd0 …) 저장본은 한 번 새 샘플 세트로
+    const SV12 = `${KEY}:sample-v12`;
+    if (!readJson(SV12)) {
+      const two = SAMPLES.find((x) => (x.id === "refillWhole" && s?.startsWith("# 산출방법서 조건 — 리필종신보험")) || (x.id === "livingCancer" && s?.startsWith("# 산출방법서 조건 — 생활비암보험")));
+      if (s && two && /id: qd0\b/.test(s)) {
+        const rec = readJson(`${KEY}:recent`);
+        writeJson(`${KEY}:recent`, [{ id: `${Date.now()}`, name: "예전 샘플 저장본", at: Date.now(), product: yamlToSpec(s).spec.meta.productName, yaml: s, sheet: null }, ...(Array.isArray(rec) ? rec : [])].slice(0, RECENT_MAX));
+        const set = sampleSet(two.yaml);
+        s = set.yaml; writeStore(s); writeJson(`${KEY}:sheet`, set.sheet);
+        setToast({ text: `${two.label} 샘플의 주요암 발생후 사망률이 2차원 위험률 하나(진단 나이 × 경과)로 바뀌어 다시 열었습니다 — 예전 저장본은 [최근 작업]에 남겨 두었습니다`, kind: "ok" });
+      }
+      writeJson(SV12, 1);
     }
     // 용어 바꿈(2026-10-06) — "암입원 기대일수" → "암입원율": 저장본의 조건·위험률 표 머리도 한 번 바꾼다
     const SV4 = `${KEY}:term-v4`;
@@ -465,12 +478,13 @@ export default function Studio() {
 
   // M04 의 위험률 표 연결 — 지금 위험률 표의 열(성별을 뺀 이름)만 고른다. 새로 필요한 위험률은 표에 새 열을 더한다(사용자 요청 2026-10-06 — 기본 위험률 모음에서 따로 가져오지 않는다)
   const rateSources = useMemo<RateSource[]>(() => {
-    const cols = sheet ? [...new Set(sheet.sheet.head.flatMap((h, i) => (sheet.map[i]?.to !== "age" ? [baseName(h)] : [])))] : [];
+    // 2차원 위험률의 경과 열(… 경과0년 ~ 경과19년)은 한 줄로
+    const cols = sheet ? [...new Set(sheet.sheet.head.flatMap((h, i) => (sheet.map[i]?.to !== "age" ? [splitDur(baseName(h)).name] : [])))] : [];
     return cols.map((n) => ({ key: `col:${n}`, label: n, group: "위험률 표의 열" }));
   }, [sheet]);
   const rateSourceOf = useCallback((id: string) => {
     const i = sheet ? sheet.map.findIndex((m) => m.to === "rate" && m.rateId === id) : -1;
-    return i >= 0 ? `col:${baseName(sheet!.sheet.head[i])}` : undefined;
+    return i >= 0 ? `col:${splitDur(baseName(sheet!.sheet.head[i])).name}` : undefined;
   }, [sheet]);
   /** 근거 칸 — 늘 가상 출처(경험생명표(가상) <이름>) */
   const setRateSource = (rateId: string, name: string) => {
@@ -498,7 +512,12 @@ export default function Studio() {
       if (!st) return st;
       const map = st.map.map((m, i): ColMap => {
         if (m.to === "rate" && m.rateId === rateId) return { to: "skip" };
-        if (m.to !== "age" && baseName(st.sheet.head[i]) === name) { const sx = m.to === "rate" && m.sex ? m.sex : sexOf(st.sheet.head[i]); return { to: "rate", rateId, ...(sx ? { sex: sx } : {}) }; }
+        const d = splitDur(baseName(st.sheet.head[i]));
+        if (m.to !== "age" && d.name === name) {
+          const sx = m.to === "rate" && m.sex ? m.sex : sexOf(st.sheet.head[i]);
+          const dur = d.dur !== undefined && specT.rates.find((r) => r.id === rateId)?.durs ? d.dur : undefined;    // 2차원 위험률이면 경과 열로
+          return { to: "rate", rateId, ...(sx ? { sex: sx } : {}), ...(dur !== undefined ? { dur } : {}) };
+        }
         return m;
       });
       return { ...st, map };

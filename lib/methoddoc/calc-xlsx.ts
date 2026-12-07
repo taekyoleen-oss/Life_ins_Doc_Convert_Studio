@@ -2,7 +2,7 @@ import { evalBook } from "./xlsx-eval";
 import { calcSheets, evalIndex, roundDigits, sheetsByUnit, type CalcContract, type CalcSheet, type CalcSheets, type Node } from "./calc";
 import { refsOf, sheetParts } from "./calc-py";
 import { comboModels, rateSymbols } from "./formulas";
-import { rateTable, type MethodSpec } from "./spec";
+import { flatRates, rateTable, type MethodSpec } from "./spec";
 import { cellRef, colLetter, sheetName, writeXlsx, type XCell, type XName, type XSheet } from "./xlsx";
 
 /**
@@ -516,6 +516,7 @@ export function workbookResults(calc: CalcSheets, book: string[][][]): { values:
 
 /** 지금 내려받는 엑셀의 값 — 그 수식을 앱 안에서 계산해(evalBook) 결과 칸을 읽는다. 산출 흐름 비교의 기본 엑셀 값 */
 export function ownWorkbookResults(spec: MethodSpec, calc: CalcSheets): ReturnType<typeof workbookResults> {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const { sheets, names } = calcBook(spec, calc);
   return workbookResults(calc, evalBook(sheets, names));
 }
@@ -524,12 +525,14 @@ export function ownWorkbookResults(spec: MethodSpec, calc: CalcSheets): ReturnTy
  * 지금 조건·계약으로 만든 계산 과정을 엑셀 파일로 — 조건 · 위험률 · 계약 단위마다 한 장.
  */
 export function calcWorkbook(spec: MethodSpec, contract: CalcContract, calc: CalcSheets = calcSheets(spec, contract)): Uint8Array {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const { sheets, names } = calcBook(spec, calc);
   return writeXlsx(sheets, names);
 }
 
 /** 엑셀 파일에 쓸 장과 이름 — 계산 결과 창의 [엑셀] 탭이 같은 장을 그대로 미리 보인다 */
 export function calcBook(spec: MethodSpec, calc: CalcSheets): { sheets: XSheet[]; names: XName[] } {
+  spec = flatRates(spec);     // 2차원 위험률 → 경과마다의 열
   const names: XName[] = [];
   const units = sheetsByUnit(calc).map((u) => ({ ...u, sheets: u.sheets.filter((s) => !s.error) })).filter((u) => u.sheets.length);
   if (!units.length) return { sheets: [{ name: "보험료", rows: [[spec.meta.productName || "상품", "계산할 담보가 없습니다"]] }], names: [] };

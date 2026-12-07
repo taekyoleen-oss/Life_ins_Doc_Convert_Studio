@@ -7,7 +7,7 @@ import { BASE_RATES_CSV } from "@/lib/base-rates";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { calcSheets, computeSpec } from "@/lib/methoddoc/calc";
 import { calcPython, pythonScript } from "@/lib/methoddoc/calc-py";
-import { rateTable, type AfterSpec, type MethodSpec } from "@/lib/methoddoc/spec";
+import { flatRates, rateTable, type AfterSpec, type MethodSpec } from "@/lib/methoddoc/spec";
 import { SAMPLES } from "@/lib/samples";
 import { attachTables, sampleSheet } from "@/lib/sheet";
 
@@ -40,7 +40,7 @@ describe("생활비암보험", () => {
     const sh = calcSheets(spec, { sex: "M", age: 40, payYears: 15, freq: 12, sumAssured: 1e8 }).sheets[0];
     expect(sh.warnings).toEqual([]);
     const syms = sh.cols.map((c) => c.sym);
-    for (const s of ["l^{(1)}", "l^{(2)}", "R^{(1)}", "R^{(2)}", "qd0", "qd8", "p5", "p9", "a^{(생존)}", "C^{(발생)}", "C^{(생존)}"]) expect(syms).toContain(s);
+    for (const s of ["l^{(1)}", "l^{(2)}", "R^{(1)}", "R^{(2)}", "a^{(생존)}", "C^{(발생)}", "C^{(생존)}"]) expect(syms).toContain(s);
     expect(sh.scalars.find((x) => x.sym === "h")?.value).toBeCloseTo(11.824877106182962, 12);   // 월 생활비 1년분의 연초 현가(단리)
     expect(sh.cols.find((c) => c.sym === "S")!.values.slice(0, 3)).toEqual([0.375, 0.5, 1]);    // 90일 면책 · 2년 50% 삭감
     expect(sh.cols.find((c) => c.sym === "V")!.values[15]).toBeCloseTo(0.3, 12);                 // 만기 — 건강관리자금 30%
@@ -54,8 +54,8 @@ describe("생활비암보험", () => {
 describe("발생후 보장", () => {
   const C = { sex: "M" as const, age: 40, payYears: 15, freq: 12, sumAssured: 1e8 };
   const with_ = (after: AfterSpec, maturity?: number): MethodSpec => ({ ...spec, benefits: [{ ...spec.benefits[0], after, maturity }] });
-  const RATES = spec.benefits[0].after!.rateIds;
-  const r = (id: string, a: number) => { const tb = rateTable(spec.rates.find((x) => x.id === id)!, "M")!; return tb.values[tb.ages.indexOf(a)] ?? 0; };
+  const flat = flatRates(spec), RATES = flat.benefits[0].after!.rateIds;   // 2차원 qd → qd0 … qd8
+  const r = (id: string, a: number) => { const tb = rateTable(flat.rates.find((x) => x.id === id)!, "M")!; return tb.values[tb.ages.indexOf(a)] ?? 0; };
   const v = 1 / 1.0325, n = 15, U = RATES.length - 1;
   const qd = (s: number, k: number) => (s <= U ? r(RATES[s], k) : r(RATES[U], k + s - U));
   const h = Array.from({ length: 12 }, (_, j) => 1 / (1 + (j / 12) * 0.0325)).reduce((a, b) => a + b);
@@ -120,7 +120,7 @@ describe("위험률 표 이름 맞추기", () => {
   it("이름이 꼭 맞는 열이 있으면 부분 일치 열을 잇지 않는다 — 주요암 발생후 사망률에 공개 표의 사망률 열이 붙지 않는다", () => {
     const sh = sampleSheet(spec0.rates, BASE_RATES_CSV)!;
     expect(sh.sheet.head.filter((h) => /^사망률/.test(h))).toEqual([]);
-    expect(sh.sheet.head.filter((h) => h.startsWith("주요암 발생후 사망률"))).toHaveLength(18);   // 경과 0 ~ 8년 × 남·여
+    expect(sh.sheet.head.filter((h) => h.startsWith("주요암 발생후 사망률"))).toHaveLength(18);   // 경과 0 ~ 8년 × 남·여 — 2차원 위험률 하나의 열들
     const cancer = yamlToSpec(SAMPLES.find((s) => s.id === "wholeCancer")!.yaml).spec;
     expect(sampleSheet(cancer.rates, BASE_RATES_CSV)!.sheet.head.filter((h) => h.includes("암"))).toEqual(["암발생률(남)", "암발생률(여)"]);
   });
