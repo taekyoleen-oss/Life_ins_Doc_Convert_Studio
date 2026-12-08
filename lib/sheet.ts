@@ -8,7 +8,7 @@ import type { MethodSpec, RateRef, RateRole, Sex } from "./methoddoc/spec";
  *
  * 표 자체는 조건 파일(YAML)에 싣지 않는다(길다). 이어 둔 열을 MethodSpec 의 RateRef.table 로 붙여
  * 산출방법서·JSON 에 넘긴다.
- * 남·여 열이 따로 있으면 두 벌 다 싣는다(RateRef.tables) — 계산하는 앱이 피보험자 성별로 고른다.
+ * 남·여 열이 따로 있으면 두 벌 다 싣는다(RateRef.tables) — 계산할 때 계약 성별로 고른다.
  */
 
 export interface Sheet { name: string; head: string[]; rows: string[][] }
@@ -268,7 +268,7 @@ export function unlinkRate(st: SheetState | null, id: string): SheetState | null
   return { ...st, map: st.map.map((m): ColMap => (m.to === "rate" && m.rateId === id ? { to: "skip" } : m)) };
 }
 
-/** 값 표가 없는(열이 없거나 열이 비어 있는) 위험률 — 계산하는 앱에서 0 이 된다. 화면이 알려 준다 */
+/** 값 표가 없는(열이 없거나 열이 비어 있는) 위험률 — 계산에서 0 이 된다. 화면이 알려 준다 */
 export const ratesWithoutTable = (withTables: MethodSpec) =>
   withTables.rates.filter((r) => r.role !== "lapse" && !(r.tables?.M?.ages.length || r.tables?.F?.ages.length || r.table?.ages.length || r.durTables?.some((t) => t.M?.ages.length || t.F?.ages.length)));
 

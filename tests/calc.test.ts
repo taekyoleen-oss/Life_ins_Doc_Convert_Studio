@@ -53,7 +53,7 @@ describe("식 읽기", () => {
   });
 });
 
-describe("산출방법서의 식으로 낸 보험료 = 계산 앱의 값", () => {
+describe("산출방법서의 식으로 낸 보험료 = 얼려 둔 검산 기준값", () => {
   const got = computeSpec(spec, want.contract);
 
   it("못 읽은 식·오류가 없다", () => {

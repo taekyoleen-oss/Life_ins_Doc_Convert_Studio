@@ -38,7 +38,7 @@ export default function RateLibraryDialog({ library, rates, onAdd, onClose }: Pr
       <div className="modal lib-modal" onClick={(e) => e.stopPropagation()}>
         <h2>기본 위험률 모음</h2>
         <p className="text-xs text-muted-foreground">
-          고른 위험률은 아래 위험률 표 창에 남·여 열로 들어가 조건의 위험률에 이어집니다 — 산출방법서 별첨·JSON(자유설계보험 계산)에 그 값이 실립니다.
+          고른 위험률은 아래 위험률 표 창에 남·여 열로 들어가 조건의 위험률에 이어집니다 — 산출방법서 별첨과 보험료 계산에 그 값이 쓰입니다.
           {priv
             ? <> <b className="text-rose-700">사내 위험률 모음</b>({library?.source}, {library?.rates.length}개)은 <b>외부 반출 금지</b> 자료입니다 — 이 PC 에서만 읽고, 내보낸 파일도 사내에서만 쓰세요.</>
             : <> 사내 위험률 모음은 이 PC 에 없습니다 — <code>python scripts/import-rate-library.py</code> 로 만들면(깃·배포 제외) 여기에 보입니다. 지금은 공개 기본 위험률만.</>}

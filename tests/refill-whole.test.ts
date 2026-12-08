@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { calcSheets, computeSpec } from "@/lib/methoddoc/calc";
@@ -86,7 +85,3 @@ describe("리필종신보험", () => {
   });
 });
 
-// 자유설계보험의 "산출방법서 식 그대로 계산" 시험 픽스처(가상 위험률) — FLEX_FIXTURE=1 일 때만 쓴다
-it.runIf(process.env.FLEX_FIXTURE)("자유설계보험 픽스처", () => {
-  writeFileSync("../flexible_insurance/tests/fixtures/studio-refill-whole.methodspec.json", JSON.stringify(spec, null, 2));
-});

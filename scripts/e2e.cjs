@@ -634,7 +634,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const termRow = await p.locator(".doc-body tr", { hasText: "30년납" }).first().textContent();
   const freqRow = await p.locator(".doc-body tr", { hasText: "보험료 납입주기" }).first().textContent();
   ok("M01 가입 조건 칸 → 산출방법서 개요 가입 조건 표", termRow.includes("만15세 ~ 55세") && freqRow.includes("일시납"), `${termRow} / ${freqRow}`);
-  ok("입력 카드에 M02(계약) 없음 — 계약정보는 자유설계보험 상품 만들기에서", (await p.locator(".card[data-card=M02]").count()) === 0);
+  ok("입력 카드에 M02(계약) 없음 — 계약은 [산출 조건] 줄에서", (await p.locator(".card[data-card=M02]").count()) === 0);
   ok("산출방법서에 시산 기준(피보험자) 표 없음 — 전체 정보만", (await p.locator(".doc-body tr", { hasText: /^피보험자/ }).count()) === 0 && !(await p.textContent(".doc-body")).includes("시산 기준"));
   await p.screenshot({ path: `${OUT}/s7b_product.png` });
 
@@ -724,12 +724,11 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
     && (await p.locator(".doc-body tr", { hasText: "뇌출혈 발생률" }).count()) >= 1, heads3.join(","));
   ok("모음에서 더한 위험률의 근거는 가상 이름 — 경험생명표(가상) 뇌출혈 발생률", (await p.locator(".doc-body tr", { hasText: "경험생명표(가상) 뇌출혈 발생률" }).count()) >= 1);
 
-  // 12) MethodSpec JSON — 자유설계보험 입력: 계약 성별(남)의 위험률 표가 실린다
+  // 12) 내보내기 메뉴에 자유설계보험으로 보내기가 없다(사용자 결정 2026-12-08 — 이 앱은 자유설계보험과 독립)
   await p.click("summary:has-text('내보내기')");
-  const [dl] = await Promise.all([p.waitForEvent("download"), p.click("button:has-text('MethodSpec .json')")]);
-  const spec = JSON.parse(fs.readFileSync(await dl.path(), "utf8").replace(/^﻿/, ""));
-  const t0 = spec.rates[0].table;
-  ok("MethodSpec JSON 에 위험률 표(RateRef.table)", t0 && t0.ages.length === 3 && t0.sex === "M" && t0.values[0] === 0.00103, JSON.stringify(t0));
+  const expText = await p.textContent("details[open] .menu-list");
+  ok("내보내기 메뉴에 자유설계보험 · MethodSpec .json 항목 없음", !expText.includes("자유설계보험") && !expText.includes("MethodSpec .json"), expText.slice(0, 200));
+  await p.click("summary:has-text('내보내기')");
 
   // 12-1) 패키지(.lifepkg) — 조건 · 산출방법서 · 위험률 표를 한 파일로 저장 → 다른 샘플로 바꾼 뒤 열면 그대로 · 최근 작업에 남는다
   const before12 = { heads: await p.$$eval("table.sheet th.sheet-name", (els) => els.map((e) => e.textContent)), sels: await p.$$eval("table.sheet select.sheet-sel", (els) => els.map((e) => e.value)), h1: await p.textContent(".doc-body h1") };
@@ -737,7 +736,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const [dp] = await Promise.all([p.waitForEvent("download"), p.click("details[open] .menu-list button:has-text('패키지로 저장')")]);
   const pkg = fs.readFileSync(await dp.path());
   ok("[패키지로 저장] → 종신보험_패키지.lifepkg (ZIP: package.json · 조건.yaml · 위험률표.csv · MethodSpec.json · 산출방법서.md · .docx)",
-    dp.suggestedFilename() === "종신보험_패키지.lifepkg" && pkg.slice(0, 2).toString("latin1") === "PK" && ["package.json", "위험률표.csv", "산출방법서.docx"].every((n) => pkg.includes(Buffer.from(n))), dp.suggestedFilename());
+    dp.suggestedFilename() === "종신보험_패키지.lifepkg" && pkg.slice(0, 2).toString("latin1") === "PK" && ["package.json", "위험률표.csv", "MethodSpec.json", "산출방법서.docx"].every((n) => pkg.includes(Buffer.from(n))), dp.suggestedFilename());
   await p.click("summary:has-text('샘플')"); await p.click("details[open] .menu-list button:has-text('2대질병')");
   await p.waitForTimeout(500);
   const heads2 = await p.$$eval("table.sheet th.sheet-name", (els) => els.map((e) => e.textContent));
@@ -821,7 +820,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("막대를 끌어 조건 창 넓히기", w1 > w0 + 150, `${Math.round(w0)} → ${Math.round(w1)}`);
   await p.screenshot({ path: `${OUT}/s10_layout.png` });
 
-  // 16) 자유설계보험 등이 낸 MethodSpec JSON — 위험률 표는 위험률 표 창으로 (조건 파일에는 표가 없다)
+  // 16) 다른 곳에서 만든 MethodSpec JSON — 위험률 표는 위험률 표 창으로 (조건 파일에는 표가 없다)
   const fiSpec = { specVersion: "1.0", meta: { productName: "JSON 표 시험" }, contract: { age: 40, sex: "M", termYears: 3, payYears: 3, freq: 12 },
     basis: { interest: 0.025, standardInterest: 0.0325 }, expenses: [], units: [], reserve: { notes: [] }, surrender: { notes: [] }, formulas: [], sections: [],
     rates: [{ id: "t1:r1", name: "사망률", role: "death", table: { ages: [40, 41, 42], values: [0.001, 0.0011, 0.0012], sex: "M" } }],
@@ -1001,9 +1000,9 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   };
   await q.click("summary:has-text('내보내기')");
   const expItems = await q.$$eval("details[open] .menu-list button", (bs) => bs.map((x) => [x.textContent.replace(x.querySelector("small")?.textContent ?? "", "").trim(), x.disabled || !!x.closest("fieldset:disabled")]));
-  ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 고친 산출방법서 반영 · 자유설계보험으로 보내기가 먼저, 나머지 넷은 추가기능(개발중)으로 비활성",
-    JSON.stringify(expItems.slice(0, 7).map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "고친 산출방법서 반영…", "자유설계보험으로 보내기 — MethodSpec .json"]) && expItems.slice(0, 7).every((x) => !x[1])
-    && expItems.length === 11 && expItems.slice(7).every((x) => x[1]) && (await q.textContent("details[open] .menu-list")).includes("추가기능 (개발중)"), JSON.stringify(expItems));
+  ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 고친 산출방법서 반영이 먼저, 나머지 넷은 추가기능(개발중)으로 비활성",
+    JSON.stringify(expItems.slice(0, 6).map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "고친 산출방법서 반영…"]) && expItems.slice(0, 6).every((x) => !x[1])
+    && expItems.length === 10 && expItems.slice(6).every((x) => x[1]) && (await q.textContent("details[open] .menu-list")).includes("추가기능 (개발중)"), JSON.stringify(expItems));
   ok("공유 화면: 머리에 [＝ 보험료 계산] · [설정 ▾] (누르면 산출 흐름 창)", (await q.locator("header > button", { hasText: /^산출 흐름$/ }).count()) === 0 && (await q.locator("header > button", { hasText: "보험료 계산" }).count()) === 1 && (await q.locator("header summary", { hasText: "설정" }).count()) === 1);
   ok("[열기] 는 [불러오기]", (await q.locator("header > button.btn-primary", { hasText: /^불러오기$/ }).count()) === 1 && (await q.locator("header button", { hasText: /^열기$/ }).count()) === 0);
   await q.keyboard.press("Escape");

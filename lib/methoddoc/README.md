@@ -2,8 +2,7 @@
 
 **앱에 딸리지 않는 독립 모듈.** 다른 앱에 옮길 때는 이 폴더를 통째로 복사하고 어댑터만 새로 쓰면 된다.
 
-> **원본은 `Life_ins_Doc_Convert_Studio/lib/methoddoc`** 이고 `flexible_insurance/lib/methoddoc` 은 복사본이다.
-> 고칠 때는 원본을 고친 뒤 폴더째 복사하고 두 앱의 시험을 모두 돌린다. 마지막으로 맞춘 날: 2026-10-01 (파일 15개 모두 같음 — 표준 산출방법서 v5 · calc-py 후).
+> React·yaml 에 의존하지 않는다 — 이 앱의 어댑터(조건 YAML ↔ MethodSpec)는 `lib/conditions/yaml.ts` 에 있다.
 
 ```
 문서(.docx .hwp .hwpx .xlsx .txt .tex .md)   스캔 PDF · 그림
@@ -72,7 +71,7 @@ Word·한글의 수식 편집기로 넣은 식(OMML · `hp:script`)과 글자 �
 | `parse.ts` | 문단·표 → MethodSpec + Evidence. 동의어·단위 사전 포함 | `spec.ts` `extract.ts` |
 | `llm.ts` | 규칙이 못 찾은 항목만 LLM 에 묻는 선택 경로. `ask` 를 안 넘기면 꺼짐 | 없음 |
 | `formulas.ts` | MethodSpec → 산출식. 집단(`groupModels` — 탈퇴 사유가 같은 담보) 마다 유지자수 `keep`(Q·l)와 납입자수 `pay`(f·l′) 두 덩이, 담보(`benefitModels`) 마다 `S`(면책·삭감 `waitFactor`)·`C`·`M`·`PVB`, 공통으로 `D′`·`N′`·`N*` / `D`·`N` / `P`·`G`·`G₁`·`G_{10만}`, 그리고 계산할 수 있는 준비금·환급금(`P_β`·`V`·`α^{공제}`·해약공제·`W`·납입누계·환급률). 급부 위험률은 `eventRate`(탈퇴 사유 가운데 사망이 아닌 것) | `spec.ts` 만 |
-| `calc.ts` | **산출방법서의 식을 그대로 읽어 계산.** 캐시는 `Model.cache` 에 둔다(모델 하나가 한 번만 센다 — 칸마다 새로 세면 되돌이 정의가 O(n²)). 식 읽기는 글자로 캐시(`parseCached`). `CalcColumn.parts` 는 칸을 누를 때 부르는 함수다. 평문 수식 표기가 곧 문법이다 — `parseEquation`·`buildDefs`·`valueOf`·`computeSpec(spec, 계약)`·`computeByPayMethod`. 계약(`CalcContract`)에 가입금액(`sumAssured`)이 있고 보장금액 = 가입금액 × 배수(`benefitAmount`). 보험료는 1원당 → `round₆` → 10만원당 → 담보 보험료. `calcSheets` 는 한 해 한 줄의 계산 표(열마다 그 식과 쓰인 값, 준비금·환급금 열까지, 못 세운 열은 `warnings`)를 내고 `sheetsByUnit` 이 계약 단위로 묶는다. 표준기초율 신계약비 `α^{표준}` 은 같은 식을 표준이율로 한 번 더 세운 값(`buildModel`). 다른 앱은 이것만으로 문서대로 보험료를 낼 수 있다(자유설계보험 엔진과 10만원당 보험료가 같다) | `spec.ts` `formulas.ts` |
+| `calc.ts` | **산출방법서의 식을 그대로 읽어 계산.** 캐시는 `Model.cache` 에 둔다(모델 하나가 한 번만 센다 — 칸마다 새로 세면 되돌이 정의가 O(n²)). 식 읽기는 글자로 캐시(`parseCached`). `CalcColumn.parts` 는 칸을 누를 때 부르는 함수다. 평문 수식 표기가 곧 문법이다 — `parseEquation`·`buildDefs`·`valueOf`·`computeSpec(spec, 계약)`·`computeByPayMethod`. 계약(`CalcContract`)에 가입금액(`sumAssured`)이 있고 보장금액 = 가입금액 × 배수(`benefitAmount`). 보험료는 1원당 → `round₆` → 10만원당 → 담보 보험료. `calcSheets` 는 한 해 한 줄의 계산 표(열마다 그 식과 쓰인 값, 준비금·환급금 열까지, 못 세운 열은 `warnings`)를 내고 `sheetsByUnit` 이 계약 단위로 묶는다. 표준기초율 신계약비 `α^{표준}` 은 같은 식을 표준이율로 한 번 더 세운 값(`buildModel`). 다른 앱은 이것만으로 문서대로 보험료를 낼 수 있다 | `spec.ts` `formulas.ts` |
 | `calc-xlsx.ts` | 계산 과정 → 엑셀 수식이 든 `.xlsx`. 계약 단위마다 한 장, 그 단위의 담보가 모두 한 장에(위험률·현가율은 공통 열, 담보마다 구역, 맨 오른쪽에 결과와 합계). 계약·기초율과 위험률만 값이고 현가율부터는 수식이다 | `calc.ts` `xlsx.ts` |
 | `calc-py.ts` | 계산 과정 → 파이썬 셀(`PyCell[]`, 단계마다 주석). 같은 AST 를 파이썬 식으로(`toPython`), 반올림은 `rnd()`(엑셀처럼 .5 올림), 0 으로 나누면 `div()` 로 0. 셀을 이어 붙인 `.py` 가 앱과 같은 값을 낸다 | `calc.ts` `spec.ts` |
 | `xlsx.ts` | `.xlsx` 쓰개 — 값·수식 칸, 정의된 이름(장별), 얼린 틀 | `docx.ts`(ZIP) |
@@ -83,12 +82,12 @@ Word·한글의 수식 편집기로 넣은 식(OMML · `hp:script`)과 글자 �
 ## 다른 앱에 붙이는 법
 
 1. `lib/methoddoc/` 복사.
-2. 어댑터를 쓴다 (flexible_insurance 의 `lib/plan-doc.ts`·`lib/methoddoc-bridge.ts` 참고).
-   - `appToSpec(state): MethodSpec` — 내보내기 (`planToSpec`)
-   - `applySpecToApp(spec, accepted: Evidence[]): number` — 문서에서 읽은 값 들여오기. **검수에서 고른 것만** 반영한다 (`applySpecToPlan`)
-   - `specToApp(spec): AppState` — 다른 앱이 낸 MethodSpec JSON(위험률 표·담보 포함)으로 설계 전체 만들기 (`planFromSpec`). `appToSpec` 과 왕복하면 결과가 같아야 한다
+2. 어댑터를 쓴다 (이 앱은 `lib/conditions/yaml.ts` 의 `specToYaml` · `yamlToSpec`).
+   - `appToSpec(state): MethodSpec` — 내보내기 (이 앱: `yamlToSpec`)
+   - `applySpecToApp(spec, accepted: Evidence[]): number` — 문서에서 읽은 값 들여오기. **검수에서 고른 것만** 반영한다 (이 앱: `lib/conditions/changes.ts` 의 `diffSpec` · `applyChanges` → `patchYaml` — 반영 확인 창)
+   - `specToApp(spec): AppState` — MethodSpec JSON(위험률 표·담보 포함)으로 앱 상태 전체 만들기. `appToSpec` 과 왕복하면 결과가 같아야 한다 (이 앱: `specToYaml` · `jsonToSpec`)
 3. XLSX 를 읽으려면 `extractDoc(name, buf, sheetReader)` 에 시트 읽기 함수를 넘긴다.
-4. LLM 을 쓰려면 `fillWithLlm(result, doc, ask)` 에 `ask` 를 넘긴다. 서버 라우트 예: `app/api/method-llm/route.ts`.
+4. LLM 을 쓰려면 `fillWithLlm(result, doc, ask)` 에 `ask` 를 넘긴다.
 
 ## 지원 형식과 한계
 

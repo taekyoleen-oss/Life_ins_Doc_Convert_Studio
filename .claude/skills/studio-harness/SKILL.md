@@ -39,7 +39,7 @@ pipeline(갈래들,
 에이전트는 한 작업 폴더를 함께 쓴다 — `git stash/checkout/reset` 금지, 시험 출력 파일 이름에 갈래를 붙인다.
 
 ### 3. 통합 검증 (studio-qa 한 명, 차례로)
-전체 tsc · vitest · eslint · build → e2e 에 제안 항목 더하고 실행 → `lib/methoddoc` 를 flexible_insurance 로 복사하고 그쪽 시험 → CLAUDE.md 에 규칙 문단 반영.
+전체 tsc · vitest · eslint · build → e2e 에 제안 항목 더하고 실행 → CLAUDE.md 에 규칙 문단 반영.
 
 ### 4. 마무리 (오케스트레이터)
 결과를 직접 다시 확인하고(수치), 커밋·푸시, 한글 결과 블록. 실행 뒤 사용자에게 고칠 점을 묻는다.

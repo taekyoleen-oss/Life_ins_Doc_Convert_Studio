@@ -10,7 +10,7 @@ import { SAMPLES } from "@/lib/samples";
 import { addEmptyColumn, attachTables, autoMap, baseName, linkGroups, linkNote, newRateId, ratesWithoutTable, setCell, setHead, sexOf, sheetFromDoc, sheetFromText, unlinkRate, unlinkedGroups, type SheetState } from "@/lib/sheet";
 
 /**
- * 위험률 표 ↔ 조건(M04) ↔ 산출방법서 ↔ 계산 앱(JSON) 이 하나로 움직이는지 — samples/08_위험률표_종합_남녀.csv 로.
+ * 위험률 표 ↔ 조건(M04) ↔ 산출방법서 ↔ 보험료 계산이 하나로 움직이는지 — samples/08_위험률표_종합_남녀.csv 로.
  *  표를 올리면: 같은 이름은 잇고, 없는 이름은 새 위험률로 조건에 더한다 (Studio.loadSheet = autoMap + unlinkedGroups + linkGroups)
  *  조건에 더하면: 표에 빈 열 (addEmptyColumn) · 지우면 연결 해제 (unlinkRate)
  *  산출방법서에 더하면: mergeSpec 이 조건에 더하고 → 빈 열

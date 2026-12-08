@@ -111,11 +111,6 @@ describe("발생후 보장", () => {
   }, 60000);
 });
 
-// 자유설계보험의 "산출방법서 식 그대로 계산" 시험 픽스처 — [내보내기 → 자유설계보험으로 보내기] 와 같은 모양(가상 위험률). FLEX_FIXTURE=1 일 때만 쓴다
-it.runIf(process.env.FLEX_FIXTURE)("자유설계보험 픽스처", () => {
-  writeFileSync("../flexible_insurance/tests/fixtures/studio-living-cancer.methodspec.json", JSON.stringify(spec, null, 2));
-});
-
 describe("위험률 표 이름 맞추기", () => {
   it("이름이 꼭 맞는 열이 있으면 부분 일치 열을 잇지 않는다 — 주요암 발생후 사망률에 공개 표의 사망률 열이 붙지 않는다", () => {
     const sh = sampleSheet(spec0.rates, BASE_RATES_CSV)!;

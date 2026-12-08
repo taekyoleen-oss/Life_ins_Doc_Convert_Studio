@@ -1174,7 +1174,7 @@ function ExpenseBody({ count }: { count: number }) {
         <Add onClick={() => f.edit([{ path: ["expenses"], add: true, value: { group: "계약관리비용", symbol: "", basis: "영업보험료", rate: "" } }])}>＋ 행</Add>
         <Add onClick={() => { if (!count || window.confirm("지금 사업비를 산출방법서형 6줄로 바꿀까요?")) f.set(["expenses"], EXPENSE_PRESET); }}>산출방법서형 6줄 넣기</Add>
       </div>
-      <p className="fld-hint">비율은 1% · 1.5/1000, 배수는 1배. 기호 α_S · α_P · β_S · β_G · β′ · γ 는 자유설계보험 사업비와 그대로 짝지어집니다.</p>
+      <p className="fld-hint">비율은 1% · 1.5/1000, 배수는 1배. 기호 α_S · α_P · β_S · β_G · β′ · γ 는 보험료 식의 기호로 그대로 쓰입니다.</p>
     </div>
   );
 }
@@ -1375,7 +1375,7 @@ interface Props {
   open: string[];
   setOpen: (f: (open: string[]) => string[]) => void;
   tableNote: (rateId: string) => string | undefined;
-  /** 값 표가 없는 위험률 id — M04 가 알려 준다(계산 앱에서 0 이 된다) */
+  /** 값 표가 없는 위험률 id — M04 가 알려 준다(계산에서 0 이 된다) */
   noTableIds: string[];
   /** 기본 위험률 모음 창을 연다 */
   onLibrary: () => void;
@@ -1588,7 +1588,7 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
         ...(sp.basis.lapse?.length ? [`해지율 ${sp.basis.lapse.map((l) => pct(l.rate)).join("·")}`, sp.basis.lowRatio !== undefined ? (sp.basis.lowRatio === 0 ? "무해지" : `환급률 ${pct(sp.basis.lowRatio)}`) : ""] : [])],
       help: "적용이율은 보험료·책임준비금에, 표준이율은 표준책임준비금과 해약공제 기준 신계약비에 씁니다. 저해지·무해지형은 적용해지율과 환급률을 넣습니다.", body: <BasisBody /> },
     { id: "M04", code: "M04", title: "위험률 — 예정위험률", paths: ["rates"], status: rates.length ? (noTable.length ? "editing" : "done") : "editing",
-      message: noTable.length ? `값 표가 없는 위험률: ${noTable.join(", ")} — 아래 [위험률 표]에 같은 이름의 열을 붙여넣으면 이어집니다(계산 앱에서는 그때까지 0). 위험률을 더하면 표에 빈 열이 생깁니다.` : undefined,
+      message: noTable.length ? `값 표가 없는 위험률: ${noTable.join(", ")} — 아래 [위험률 표]에 같은 이름의 열을 붙여넣으면 이어집니다(그때까지 계산에서는 0). 위험률을 더하면 표에 빈 열이 생깁니다.` : undefined,
       summary: [...rates.slice(0, 4).map((r) => r.name), rates.length > 4 ? `외 ${rates.length - 4}` : "", sp.rates.some((r) => r.table) ? `표 ${sp.rates.filter((r) => r.table).length}개 연결` : "", noTable.length ? `표 없음 ${noTable.length}` : ""],
       help: "산출방법서 가.(2) 예정위험률 표와 같은 칸입니다. 출처 콤보에서 값 표(기본 위험률 모음 · 위험률 표의 열)를 고르면 값이 이어지고 근거가 채워집니다. 더하기는 기본 위험률 모음이 기본이고, 다른 위험률은 스프레드시트에서 불러오거나 [위험률 가공]으로 있는 위험률을 합치거나 곱해 만듭니다.",
       body: <RatesBody rates={rates} used={used} tableNote={tableNote} sources={rateSources} sourceOf={rateSourceOf} onSource={onRateSource} onRename={onRenameRate} onImport={onRateImport} onProcess={onRateProcess} /> },

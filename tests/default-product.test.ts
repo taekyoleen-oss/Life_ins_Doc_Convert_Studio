@@ -32,7 +32,7 @@ describe("기본 상품 종신보험(암진단 포함)", () => {
     expect(waiverRates(spec).map((r) => r.id)).toEqual(["r80", "rc"]);
   });
 
-  it("위험률은 모두 남·여 두 벌(장해율 포함) — 계산 앱이 계약 성별로 고른다", () => {
+  it("위험률은 모두 남·여 두 벌(장해율 포함) — 계산할 때 계약 성별로 고른다", () => {
     for (const r of spec.rates) expect(Object.keys(r.tables ?? {}).sort()).toEqual(["F", "M"]);
     const r80 = spec.rates.find((r) => r.id === "r80")!;
     expect(r80.tables!.M!.values[40]).toBeCloseTo(0.000144, 12);

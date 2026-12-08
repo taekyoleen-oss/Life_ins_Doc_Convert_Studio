@@ -138,12 +138,12 @@ export function survivorsOf(spec: MethodSpec): { survivors: SurvivorSpec[]; bene
   return { survivors: list, benefitOf, payOf };
 }
 
-/** 조건에 생존자가 없을 때 만들어지는 생존자(옛 조건 · 다른 앱의 JSON) — survivorsOf 의 생존자 목록 */
+/** 조건에 생존자가 없을 때 만들어지는 생존자(옛 조건 · 생존자를 적지 않은 MethodSpec JSON) — survivorsOf 의 생존자 목록 */
 export const deriveSurvivors = (spec: MethodSpec) => survivorsOf({ ...spec, survivors: undefined, benefits: spec.benefits.map((b) => ({ ...b, survivorId: undefined })) });
 
 /**
  * 생존자가 적힌 조건을 담보 쪽 칸과 맞춘다 — 담보의 탈퇴 위험률 = 그 생존자의 것, 납입면제 = [납입] 생존자의 사유 가운데 그 단위 담보 공통이 아닌 것.
- * MethodSpec JSON 을 읽는 쪽이 담보의 탈퇴 위험률·납입면제로 계산해도 같게 MethodSpec 을 내기 전에 늘 맞춘다.
+ * 담보의 탈퇴 위험률·납입면제만 보고 계산해도 생존자로 계산한 것과 같도록, MethodSpec 을 내기 전에 늘 맞춘다.
  */
 export function syncFromSurvivors(spec: MethodSpec): MethodSpec {
   if (!spec.survivors?.length) return spec;
@@ -190,7 +190,7 @@ export const comboOfId = (spec: MethodSpec, id?: string) => (id ? combosOf(spec)
 
 /**
  * 위험률 합성 목록 — 조건에 적힌 것(combos), 그 뒤에 유지자의 대상 위험률 · 보험금의 급부 사유 가운데 둘 이상을 묶었는데
- * 아직 합성이 없는 것(옛 조건 · 다른 앱의 JSON). 위험률 차례는 위험률 표의 차례로 맞춘다.
+ * 아직 합성이 없는 것(옛 조건 · 생존자를 적지 않은 MethodSpec JSON). 위험률 차례는 위험률 표의 차례로 맞춘다.
  */
 export function combosOf(spec: MethodSpec): ComboSpec[] {
   const order = (ids: string[]) => spec.rates.map((r) => r.id).filter((id) => ids.includes(id));

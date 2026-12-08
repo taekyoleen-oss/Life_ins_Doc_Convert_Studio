@@ -35,7 +35,7 @@ export interface RateRef {
   adjustment?: string;
   /** 연령 → 값. 표가 같이 온 경우만. 남·여 표가 다 있으면 tables 에 두고, 이 칸에는 한 벌(남 → 여)을 둔다(옛 소비자용) */
   table?: { ages: number[]; values: number[]; sex?: Sex };
-  /** 남·여 표. 계산하는 앱이 피보험자 성별로 고른다(rateTable) */
+  /** 남·여 표. 계산할 때 계약 성별로 고른다(rateTable) */
   tables?: Partial<Record<Sex, { ages: number[]; values: number[] }>>;
   /**
    * 2차원 위험률(진단 나이 × 경과 — 주요암 발생후 사망률 등)의 경과 열 수. 있으면 값은 table · tables 가 아니라 durTables[경과] 에 있다

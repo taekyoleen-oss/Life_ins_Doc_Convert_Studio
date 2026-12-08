@@ -1,6 +1,6 @@
 ---
 name: studio-verify
-description: Life_ins_Doc_Convert_Studio 의 검증 명령 모음(tsc · vitest · eslint · build · 브라우저 e2e · flexible_insurance 동기화). 이 저장소에서 시험을 돌리거나, 빌드하거나, "검증해줘" · "테스트 돌려줘" · "e2e" · "통합 확인" 을 요청받으면 반드시 이 스킬을 따른다 — RTK 훅이 일반 명령의 출력을 삼키기 때문에 정해진 명령이 아니면 결과를 볼 수 없다.
+description: Life_ins_Doc_Convert_Studio 의 검증 명령 모음(tsc · vitest · eslint · build · 브라우저 e2e · 엑셀·파이썬 대조). 이 저장소에서 시험을 돌리거나, 빌드하거나, "검증해줘" · "테스트 돌려줘" · "e2e" · "통합 확인" 을 요청받으면 반드시 이 스킬을 따른다 — RTK 훅이 일반 명령의 출력을 삼키기 때문에 정해진 명령이 아니면 결과를 볼 수 없다.
 ---
 
 # studio-verify — 검증 명령
@@ -34,15 +34,6 @@ node scripts/copy-public.mjs && node node_modules/next/dist/bin/next build --tur
 4. 끝나면 서버를 끈다.
 
 e2e 에 항목을 더할 때: CodeMirror 는 보이는 줄만 그리므로 innerText 로 전체 글을 읽지 않는다. 공유 화면에서 숨긴 기능은 `?all` 주소로 연다.
-
-## flexible_insurance 동기화
-
-`lib/methoddoc/` 를 고쳤으면 폴더째 `../flexible_insurance/lib/methoddoc/` 로 복사하고 그쪽에서:
-
-```bash
-node node_modules/typescript/bin/tsc --noEmit > .tsc-flex.txt
-node node_modules/vitest/vitest.mjs run tests/methoddoc tests/ui/roundtrip tests/ui/spec-import --reporter=json --outputFile=.vitest-out.json
-```
 
 ## 엑셀 · 파이썬 대조
 
