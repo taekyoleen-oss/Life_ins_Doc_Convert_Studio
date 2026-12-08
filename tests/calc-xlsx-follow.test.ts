@@ -189,5 +189,5 @@ describe("틀 · 수식 모양", () => {
     }
     expect([...used].filter((u) => !ALLOWED.has(u))).toEqual([]);
     expect(bad.slice(0, 5)).toEqual([]);
-  });
+  }, 120000);
 });

@@ -592,6 +592,38 @@ export function benefitModels(spec: MethodSpec): BenefitModel[] {
 }
 
 /**
+ * 발생 흐름 보장의 보장별 누계 — 강의 「보장별」 종합처럼 보장마다 누계 M 을 따로 적고 그 합이 M, 가입 시점 값의 합이 PVB(사용자 요청 2026-12-08).
+ * 문서에 싣는 표시다 — 계산은 보험금 식(C · M)이 한다. 다른 유지자 lx(k) 의 함께 묶는 급부는 t 시점 이 보장 대상자의 몫 l ÷ l^{(k)} 만 센다(보험금 식의 M 과 같은 값).
+ */
+function coverParts(spec: MethodSpec, b: BenefitSpec, m: BenefitModel, hasS: boolean): { lines: string[]; at: string[] } {
+  const af = flowAfter(b), lump = af ? af.lump ?? 0 : 1, mult = af?.death?.multiple ?? 0;
+  const has = (h: string) => m.lines.some((l) => l.startsWith(h));
+  const death = has("C^{(사망)}_{x+t} ="), refund = !!(af?.refund && lump && death);
+  const k = (x: number) => (x === 1 ? "" : `${x}·`), S = hasS ? "S_u·" : "";
+  const sum = (c: string, w = "") => `Σ_{u=t}^{n−1} ${w}${c}_{x+u}`;
+  const out: { name: string; desc: string[]; eq: string }[] = [];
+  const parts = b.parts ?? [], refs = m.parts ?? [];
+  if (parts.length) {
+    const dies = parts.every((p) => spec.rates.find((r) => r.id === p.rateId)?.role === "death");
+    const others = [...new Set(refs.filter((p) => p.k !== m.survivor.k).map((p) => p.k))];
+    out.push({ name: dies ? "사망보장" : "함께", desc: [`${dies ? "사망보장" : "함께 묶는 급부"} — ${parts.map((p) => `${p.name} × ${p.ratio}`).join(" · ")}`,
+      ...others.map((o) => `lx(${o}) 의 급부는 t 시점 이 보장 대상자 lx(${m.survivor.k}) 의 몫 l_{x+t}/l^{(${o})}_{x+t} 만 센다 — 가입 때는 1`)],
+      eq: refs.map((p, i) => `${k(parts[i].ratio)}${p.k !== m.survivor.k ? `( l_{x+t}/l^{(${p.k})}_{x+t} )·` : ""}${sum(p.sym)}`).join(" + ") });
+  }
+  if (lump && has("C^{(발생)}_{x+t} =")) out.push({ name: "일시금", desc: [`발생 시 일시금 — 보장금액 × ${lump}${hasS ? " (면책·삭감 S_t)" : ""}`], eq: `${k(lump)}${sum("C^{(발생)}", S)}` });
+  if (has("C^{(생존)}_{x+t} =")) out.push({ name: "발생후생존", desc: [`발생후 생존보장 — ${afterLiveLabel(b)}`], eq: sum("C^{(생존)}", S) });
+  if (death) out.push({ name: "발생후사망", desc: [`발생후 사망보장 — 발생 뒤 사망하면 보장금액 × ${mult}${refund ? " · 삭감으로 덜 준 일시금 ( 1 − S_t ) 도 함께" : ""}`],
+    eq: refund ? sum("C^{(사망)}", `( ${mult} + ${k(lump)}( 1 − S_u ) )·`) : `${k(mult)}${sum("C^{(사망)}", S)}` });
+  if (b.maturity) out.push({ name: "만기", desc: [`만기 지급 — 만기까지 남으면 보장금액 × ${b.maturity}`], eq: `${b.maturity}·D_{x+n}` });
+  const no = "①②③④⑤⑥";
+  return {
+    lines: [...out.flatMap((o, i) => [`${no[i]} ${o.desc[0]}`, ...o.desc.slice(1), `M^{(${o.name})}_{x+t} = ${o.eq}`]),
+      "보험금 현가의 누계 — 보장별 누계의 합 (2. 책임준비금의 V_t 에 쓴다)", `M_{x+t} = ${out.map((o) => `M^{(${o.name})}_{x+t}`).join(" + ")}`],
+    at: out.map((o) => `M^{(${o.name})}_x`),
+  };
+}
+
+/**
  * 산출방법서 마. 보장의 보험금의 현가 — 보장마다 배수 × 누계 M 의 차(사용자 양식 2026-10-05):
  *   종신 · 면책 없음        1·M_x
  *   n 년 만기               1·( M_x − M_{x+n} )
@@ -625,8 +657,11 @@ export function pvbLines(spec: MethodSpec, models: BenefitModel[]): string[] {
       const inTable = /^(d|C|C\^\{\([^)]*\)\})_\{x\+t\} =/;
       const flow = isFlow(b) ? m.lines.slice(m.lines.findIndex((l) => l.startsWith("d_{x+t} =")) - 1, m.lines.findIndex((l) => l.startsWith("C_{x+t} =")) + 1)
         .filter((l, i, all) => !inTable.test(l) && !inTable.test(all[i + 1] ?? "")) : [lineOf(auto, "C_{x+t} =")!];
-      special.push(b.name, ...(S && S !== "S_t = 1" ? [S] : []), ...flow, lineOf(auto, "M_{x+t} =")!);
-      return `${k}M_x`;
+      special.push(b.name, ...(S && S !== "S_t = 1" ? [S] : []), ...flow);
+      if (!isFlow(b)) { special.push(lineOf(auto, "M_{x+t} =")!); return `${k}M_x`; }
+      const cov = coverParts(spec, b, m, !!S && S !== "S_t = 1");
+      special.push(...cov.lines);
+      return `${k}${cov.at.length > 1 ? `( ${cov.at.join(" + ")} )` : cov.at[0]}`;
     }
     if (b.steps?.length || b.points?.length || (s && s !== sLine(m.lines.join("\n")))) {
       special.push(b.name, s ?? sLine(m.lines.join("\n"))!);

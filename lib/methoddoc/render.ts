@@ -389,7 +389,7 @@ export function renderMethodDoc(spec: MethodSpec, opt: RenderOptions = {}): DocS
     const rows: [string, string | undefined][] = [
       ["발생자의 현가", line("C^{(발생)}_{x+t} =")], ["발생후 생존", line("C^{(생존)}_{x+t} =")], ["발생후 사망", line("C^{(사망)}_{x+t} =")],
       ...(m.parts ?? []).map((p): [string, string | undefined] => ["함께 묶는 급부", line(`${p.sym}_{x+t} =`)]),
-      ["현가 및 누계", `${line("C_{x+t} =")} · M_{x+t} = Σ_{u≥t} C_{x+u}`],
+      ["현가 및 누계", `${line("C_{x+t} =")} · 누계 M_{x+t} 은 마. 보장의 보장별 누계의 합`],
     ];
     return rows.filter((r): r is [string, string] => !!r[1]).map(([k, v]) => [[k, v], at(k === "함께 묶는 급부" ? "parts" : "after")]);
   };

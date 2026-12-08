@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BASE_RATES_CSV } from "@/lib/base-rates";
 import { yamlToSpec } from "@/lib/conditions/yaml";
 import { calcSheets, computeSpec } from "@/lib/methoddoc/calc";
+import { benefitModels, pvbLines, withFormulas } from "@/lib/methoddoc/formulas";
 import { flatRates, rateTable } from "@/lib/methoddoc/spec";
 import { SAMPLES } from "@/lib/samples";
 import { attachTables, sampleSheet } from "@/lib/sheet";
@@ -76,6 +77,18 @@ describe("리필종신보험", () => {
     for (const s of ["l^{(1)}", "l^{(2)}", "R^{(2)}", "d", "C^{(발생)}", "C^{(사망)}", "C^{(일반사망)}", "C^{(미발생사망)}", "A0"]) expect(syms).toContain(s);
     const d = direct(40, "M"), A0 = sh.cols.find((c) => c.sym === "A0")!.values;
     for (const t of [0, 10, 30]) expect(A0[t]).toBeCloseTo(d.after(t), 12);
+  });
+  it("마. 보장의 보장별 누계(사망보장 · 일시금 · 발생후 사망)를 더하면 보험금 식의 M — 가입 때 값의 합이 PVB", () => {
+    const sh = calcSheets(spec, contract).sheets[0], col = (s: string) => sh.cols.find((c) => c.sym === s)!.values;
+    const [S, Cb, Cd, C1, C2, M, l, l1] = ["S", "C^{(발생)}", "C^{(사망)}", "C^{(일반사망)}", "C^{(미발생사망)}", "M", "l", "l^{(1)}"].map(col);
+    const sum = (f: (u: number) => number, t: number) => { let a = 0; for (let u = t; u < 71; u++) a += f(u); return a; };
+    for (const t of [0, 1, 10, 40]) {
+      const death = 0.5 * (l[t] / l1[t]) * sum((u) => C1[u], t) + sum((u) => C2[u], t);
+      const lump = sum((u) => S[u] * Cb[u], t), after = sum((u) => (0.5 + 1 - S[u]) * Cd[u], t);
+      expect((death + lump + after) / M[t], `t=${t}`).toBeCloseTo(1, 12);
+    }
+    const doc = pvbLines(withFormulas(spec), benefitModels(withFormulas(spec)));
+    expect(doc.at(-1)).toBe("PVB = 1·( M^{(사망보장)}_x + M^{(일시금)}_x + M^{(발생후사망)}_x )");
   });
   it("준비금의 보험금 쪽 M_{x+t}/D_{x+t} = t 년도 초 미발생자 한 사람의 장래 보험금 현가 — 이미 진단받은 사람의 일반 사망(①)은 지지 않는다", () => {
     const sh = calcSheets(spec, contract).sheets[0], col = (s: string) => sh.cols.find((c) => c.sym === s)!.values;
