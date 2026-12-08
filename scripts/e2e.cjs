@@ -48,7 +48,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await p.waitForSelector(".doc-body h1");
   // 첫 그림은 첫 화면 샘플 — 주소의 샘플로 바뀔 때까지 기다린다
   await p.waitForFunction(() => document.querySelector(".doc-body h1")?.textContent.includes("암진단 포함"));
-  if (await p.locator(".guide-bar").count()) await p.click(".guide-bar button:has-text('안내 닫기')");
+  if (await p.locator(".start-bar").count()) await p.click(".start-bar button[aria-label='안내 닫기']");
   const OPEN = "input[aria-label='열 파일']", MERGE = "input[aria-label='고쳐 반영할 파일']";
   // 산출방법서 [불러오기] — 손댄 조건 위에 열면 묻는 창이 뜬다: [새 조건으로 열기]를 고른다. 창이 떴는지를 돌려준다
   const openDoc = async (file) => {
@@ -73,14 +73,22 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("카드 순서가 산출방법서 차례다 — 문서 정보 · 개요 · 이율 · 위험률 · 사업비 → 위험률 합성 → 유지자 → 보험금 → 보장 → 보험료 계산 → 준비금 → 따로 적는 식", codes.join(",") === "M00,M01,M03,M04,M06,C01,S01,B01,B02,M07,M08,M09", codes.join(","));
   const trial = (await p.textContent(".trial-bar")).replace(/\s+/g, " ");
   ok("맨 위 [산출 조건] — 계약 한 점(가입금액 포함)과 그 보험료, 조건에 저장하지 않는다고 알린다",
-    trial.includes("산출 조건") && trial.includes("342,500") && trial.includes("조건 파일에 저장하지 않습니다") && (await p.locator(".trial-bar select").count()) === 5, trial.slice(0, 80));
+    trial.includes("산출 조건") && trial.includes("342,500") && (await p.getAttribute(".trial-bar .hint-q", "aria-label")).includes("조건 파일에 저장하지 않습니다") && (await p.locator(".trial-bar select").count()) === 5, trial.slice(0, 80));
+  ok("납입방법별 보험료는 접혀 있고 펼칠 때만 계산한다", (await p.locator(".trial-pay").count()) === 0);
+  await p.click(".trial-more > summary");
+  await p.waitForSelector(".trial-pay td");
   const payCols = await p.$$eval(".trial-pay th", (e) => e.map((x) => x.textContent.trim()));
   const payVals = await p.$$eval(".trial-pay td", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
   ok("납입방법별 보험료 — 월납·3개월납·6개월납·연납 넷, 월납이 342,500원이고 연납이 월납 × 11 보다 크다",
     payCols.join(",") === "월납,3개월납,6개월납,연납" && payVals[0].startsWith("342,500원") && Number(payVals[3].replace(/[^0-9]/g, "").slice(0, 9)) > 342500 * 11, payVals.join(" | "));
   ok("계약 단위 탭 — 주계약 하나와 [＋ 특약]", (await p.locator(".unit-tabs .unit-tab").count()) === 1 && (await p.textContent(".unit-tabs")).includes("주계약") && (await p.locator(".unit-tabs button:has-text('＋ 특약')").count()) === 1);
-  ok("머리의 [보기]는 묶음 제목으로 따로 보인다(단추와 다른 모양)", (await p.locator("header .seg-label").count()) === 1
-    && (await p.$eval("header .seg-label", (e) => getComputedStyle(e).backgroundColor)) !== (await p.$eval("header .seg > button", (e) => getComputedStyle(e).backgroundColor)));
+  await p.click(".trial-more > summary");
+  ok("머리는 핵심 넷 + [더 보기 ▾] — 마우스를 올리면 짧은 설명(data-tip), ? 를 누르면 자세한 설명", (await p.locator("header .head-core > details, header .head-core > button.btn-primary").count()) === 4
+    && (await p.getAttribute("header .head-core > button.btn-primary", "data-tip")).includes("보험료"));
+  await p.click("header .head-core .hint-q");
+  ok("머리의 ? → 자세한 설명 창, Esc 로 닫힌다", (await p.locator("header .hint-pop").count()) === 1 && (await p.textContent("header .hint-pop")).includes("산출 흐름"));
+  await p.keyboard.press("Escape");
+  ok("? 설명은 Esc 로 닫힌다", (await p.locator("header .hint-pop").count()) === 0);
   // 위험률 합성 카드 — 산출방법서 나. 기호의 정의 아래 위험률 합성 표와 같다: 합성마다 기호 Q(j)·R(j) · 이름 · 묶는 위험률
   await p.click(".card[data-card=C01] .card-head");
   await p.waitForTimeout(700);
@@ -280,11 +288,11 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
 
   // 0-5) 보험료 산출 — [＝ 보험료 계산] 을 누르면 산출 흐름 창: 왼쪽은 상자와 화살표(산출 흐름), 오른쪽 탭은 모듈 · 요약·그래프 · 대표연령 · 조건별 · 기수식 · 파이썬 · VBA
   //      처음 화면(조건 · 산출방법서 · 위험률 표)은 그대로 두고 창만 위에 연다 (파이썬 실행은 Pyodide 를 받아야 하므로 여기서는 하지 않는다)
-  const headBtns = await p.$$eval("header > button, header > details > summary", (e) => e.map((x) => x.textContent.trim()));
-  ok("머리 단추 차례: ＝ 보험료 계산 · 불러오기 · 패키지 · 샘플 · 내보내기 · 설정 (산출 흐름은 보험료 산출 창 그 자체)", headBtns.join("|").replace(/ ▾/g, "").includes("보험료 계산|불러오기|패키지|샘플|내보내기|설정") && !headBtns.includes("산출 흐름"), headBtns.join(" | "));
-  const paneOn = () => p.$$eval(".seg button", (e) => e.filter((x) => ["조건", "산출방법서", "위험률 표"].includes(x.textContent.trim())).map((x) => `${x.textContent.trim()}:${x.getAttribute("aria-pressed")}`).join(" "));
+  const headBtns = await p.$$eval("header .head-core > button.btn-primary, header details > summary", (e) => e.map((x) => x.textContent.trim()));
+  ok("머리 단추 차례: 불러오기 · 샘플 · 내보내기 · ＝ 보험료 계산 · 더 보기 (산출 흐름은 보험료 산출 창 그 자체)", headBtns.join("|").replace(/ ▾/g, "") === "불러오기|샘플|내보내기|＝ 보험료 계산|더 보기" && !headBtns.includes("산출 흐름"), headBtns.join(" | "));
+  const paneOn = () => p.$$eval("header [role=menuitemcheckbox]", (e) => e.map((x) => `${x.textContent.trim()}:${x.getAttribute("aria-checked")}`).join(" "));
   const panes0 = await paneOn();
-  await p.click("header > button:has-text('보험료 계산')");
+  await p.click("header .head-core > button:has-text('보험료 계산')");
   const FLOW = "[role=dialog][aria-label='산출 흐름']";
   await p.waitForSelector(`${FLOW} [data-flow]`);
   const sideTabs = await p.$$eval(`${FLOW} [role=tablist][aria-label='오른쪽 보기'] [role=tab]`, (e) => e.map((x) => x.textContent.trim()));
@@ -732,7 +740,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
 
   // 12-1) 패키지(.lifepkg) — 조건 · 산출방법서 · 위험률 표를 한 파일로 저장 → 다른 샘플로 바꾼 뒤 열면 그대로 · 최근 작업에 남는다
   const before12 = { heads: await p.$$eval("table.sheet th.sheet-name", (els) => els.map((e) => e.textContent)), sels: await p.$$eval("table.sheet select.sheet-sel", (els) => els.map((e) => e.value)), h1: await p.textContent(".doc-body h1") };
-  await p.click("summary:has-text('패키지')");
+  await p.click("summary:has-text('내보내기')");
   const [dp] = await Promise.all([p.waitForEvent("download"), p.click("details[open] .menu-list button:has-text('패키지로 저장')")]);
   const pkg = fs.readFileSync(await dp.path());
   ok("[패키지로 저장] → 종신보험_패키지.lifepkg (ZIP: package.json · 조건.yaml · 위험률표.csv · MethodSpec.json · 산출방법서.md · .docx)",
@@ -760,8 +768,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await p.waitForTimeout(500);
   const after12 = { heads: await p.$$eval("table.sheet th.sheet-name", (els) => els.map((e) => e.textContent)), sels: await p.$$eval("table.sheet select.sheet-sel", (els) => els.map((e) => e.value)), h1: await p.textContent(".doc-body h1") };
   ok("패키지 [열기] → 조건·산출방법서·위험률 표(열 연결까지)가 저장 때 그대로", JSON.stringify(after12) === JSON.stringify(before12), JSON.stringify(after12).slice(0, 200));
-  await p.click("summary:has-text('패키지')");
-  ok("[패키지] 메뉴의 최근 작업에 남는다", (await p.locator("details[open] .menu-list button", { hasText: "종신보험_패키지.lifepkg" }).count()) >= 1);
+  await p.click("summary:has-text('불러오기')");
+  ok("[불러오기] 메뉴의 최근 작업에 남는다", (await p.locator("details[open] .menu-list button", { hasText: "종신보험_패키지.lifepkg" }).count()) >= 1);
   await p.keyboard.press("Escape");                              // 열린 메뉴가 산출방법서 제목을 가리므로 Esc 로 닫는다
   ok("Esc 로 메뉴가 닫힌다", (await p.locator("details[open] .menu-list").count()) === 0);
 
@@ -810,8 +818,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("[⤡ 복원] → 세 창", (await p.locator(".doc-body").count()) === 1 && (await p.locator("table.sheet").count()) === 1);
   await p.locator("section:has(table.sheet) .pane-tool", { hasText: "숨기기" }).click();
   ok("위험률 표 [– 숨기기]", (await p.locator("table.sheet").count()) === 0);
-  await p.click(".seg button:has-text('위험률 표')");
-  ok("[보기 → 위험률 표]로 다시 켜기", (await p.locator("table.sheet").count()) === 1);
+  await p.click("summary:has-text('더 보기')"); await p.click("header [role=menuitemcheckbox]:has-text('위험률 표')"); await p.keyboard.press("Escape");
+  ok("[더 보기 ▾ → 위험률 표]로 다시 켜기", (await p.locator("table.sheet").count()) === 1);
   const cond = p.locator("section:has(.form-body)");
   const w0 = (await cond.boundingBox()).width, bar = await p.locator(".split-x").boundingBox();
   await p.mouse.move(bar.x + 2, bar.y + 100); await p.mouse.down();
@@ -888,12 +896,12 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("Word 표준 산출방법서 [열기] → 표준 산출방법서로 읽음", /표준 산출방법서 v\d/.test(t18), t18);
 
   // 18-1) 설정 — 문서 형식을 한글 중심으로: 탭 · 내보내기 · 견본 · 패키지가 한글(.hwpx)로, 한글 파일을 올리면 조건과 같다(왕복)
-  await p.click("summary:has-text('설정')");
-  const fmtLabels = await p.$$eval("[role=radiogroup][aria-label='문서 형식'] label", (e) => e.map((x) => x.textContent.slice(0, 12)));
-  await p.locator("[role=radiogroup][aria-label='문서 형식'] label", { hasText: "한글 중심" }).locator("input").check();
+  await p.click("summary:has-text('더 보기')");
+  const fmtLabels = await p.$$eval("[role=radiogroup][aria-label='문서 형식'] [role=radio]", (e) => e.map((x) => x.textContent.slice(0, 12)));
+  await p.click("[role=radiogroup][aria-label='문서 형식'] [role=radio]:has-text('한글 중심')");
   await p.keyboard.press("Escape");
   await p.waitForTimeout(400);
-  ok("[설정 ▾] 문서 형식 — Word 중심 · 한글 중심, 한글을 고르면 [Word] 탭이 [한글] 탭으로", fmtLabels.length === 2 && fmtLabels[0].startsWith("Word 중심") && fmtLabels[1].startsWith("한글 중심")
+  ok("[더 보기 ▾] 문서 형식 — Word 중심 · 한글 중심, 한글을 고르면 [Word] 탭이 [한글] 탭으로", fmtLabels.length === 2 && fmtLabels[0].startsWith("Word 중심") && fmtLabels[1].startsWith("한글 중심")
     && (await p.locator("button.tab", { hasText: /^한글$/ }).count()) === 1 && (await p.locator("button.tab", { hasText: /^Word$/ }).count()) === 0, fmtLabels.join(" / "));
   await p.click("summary:has-text('내보내기')");
   const expHwp = await p.$$eval("details[open] .menu-list button", (bs) => bs.map((x) => x.textContent.replace(x.querySelector("small")?.textContent ?? "", "").trim()));
@@ -912,7 +920,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   const hwpTab = (await p.locator("section:has(.word-std)").last().textContent()).replace(/\s+/g, " ");
   ok("[한글] 탭 — 한글 내려받기 · 고친 한글 올리기 · 견본은 한글 단추(Word 단추 없음) · 저장 형식 안내", hwpTab.includes("한글 내려받기") && hwpTab.includes("고친 한글 올리기") && hwpTab.includes("한글 표준 문서 (*.hwpx)")
     && (await p.locator(".word-std button", { hasText: /^한글$/ }).count()) >= 3 && (await p.locator(".word-std button", { hasText: /^Word$/ }).count()) === 0);
-  await p.click("summary:has-text('패키지')");
+  await p.click("summary:has-text('내보내기')");
   const [dpk] = await Promise.all([p.waitForEvent("download"), p.click("details[open] .menu-list button:has-text('패키지로 저장')")]);
   const pkgH = fs.readFileSync(await dpk.path());
   ok("한글 중심: 패키지에 산출방법서.hwpx (.docx 대신)", pkgH.includes(Buffer.from("산출방법서.hwpx")) && !pkgH.includes(Buffer.from("산출방법서.docx")));
@@ -920,8 +928,8 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   await p.waitForFunction(() => document.querySelector(".doc-body h1")?.textContent.includes("암진단 포함"));   // 주소의 샘플로 바뀐 뒤(저장된 설정도 그때 읽는다)
   await p.waitForTimeout(500);
   ok("문서 형식은 이 브라우저에 기억된다 — 다시 열어도 [한글] 탭", (await p.locator("button.tab", { hasText: /^한글$/ }).count()) === 1, (await p.$$eval("button.tab", (e) => e.map((x) => x.textContent))).join(" | "));
-  await p.click("summary:has-text('설정')");
-  await p.locator("[role=radiogroup][aria-label='문서 형식'] label", { hasText: "Word 중심" }).locator("input").check();
+  await p.click("summary:has-text('더 보기')");
+  await p.click("[role=radiogroup][aria-label='문서 형식'] [role=radio]:has-text('Word 중심')");
   await p.keyboard.press("Escape");
   await p.waitForTimeout(300);
 
@@ -978,12 +986,15 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   q.on("console", (m) => { if (m.type() === "error") errs.push("console(공유) " + m.text()); });
   await q.goto("http://localhost:3217", { waitUntil: "networkidle" });
   await q.waitForSelector(".doc-body h1");
+  await q.waitForSelector(".start-bar", { timeout: 5000 }).catch(() => {});   // 한 줄 안내는 첫 그리기 뒤 effect 에서 켜진다
+  ok("공유 화면: 처음 열면 한 줄 안내(.start-bar)만 — 자세한 안내는 단추로", (await q.locator(".start-bar").count()) === 1 && (await q.locator(".guide-bar").count()) === 0);
+  await q.click(".start-bar button:has-text('테스트 안내 보기')");
   const guideT = (await q.textContent(".guide-bar").catch(() => "")) || "";
   ok("공유 화면: 처음 열면 테스트 안내(할 일 · 저장은 이 브라우저에만 · 패키지로 보내기 · PC 권장 · 의견은 GitHub 이슈)",
     guideT.includes("패키지로 저장") && guideT.includes("이 브라우저에만") && guideT.includes("1280px") && (await q.locator(".guide-bar a[href*='github.com']").count()) === 1, guideT.slice(0, 60));
   await q.click(".guide-bar button:has-text('안내 닫기')");
   await q.reload({ waitUntil: "networkidle" });
-  ok("안내를 닫으면 다시 열어도 펼쳐지지 않고, [테스트 안내] 단추로 다시 본다", (await q.locator(".guide-bar").count()) === 0 && (await q.locator("header button:has-text('테스트 안내')").count()) === 1);
+  ok("안내를 닫으면 다시 열어도 한 줄 안내도 창도 없고, [더 보기 ▾ → 테스트 안내]로 다시 본다", (await q.locator(".guide-bar, .start-bar").count()) === 0 && (await q.locator("header button:has-text('테스트 안내')").count()) === 1);
   await q.setViewportSize({ width: 900, height: 900 });
   ok("좁은 화면(900px) — PC 화면 기준이라는 알림", await q.locator(".narrow-warn").isVisible());
   await q.setViewportSize({ width: 1500, height: 900 });
@@ -1000,11 +1011,14 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   };
   await q.click("summary:has-text('내보내기')");
   const expItems = await q.$$eval("details[open] .menu-list button", (bs) => bs.map((x) => [x.textContent.replace(x.querySelector("small")?.textContent ?? "", "").trim(), x.disabled || !!x.closest("fieldset:disabled")]));
-  ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 고친 산출방법서 반영이 먼저, 나머지 넷은 추가기능(개발중)으로 비활성",
-    JSON.stringify(expItems.slice(0, 6).map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "고친 산출방법서 반영…"]) && expItems.slice(0, 6).every((x) => !x[1])
-    && expItems.length === 10 && expItems.slice(6).every((x) => x[1]) && (await q.textContent("details[open] .menu-list")).includes("추가기능 (개발중)"), JSON.stringify(expItems));
-  ok("공유 화면: 머리에 [＝ 보험료 계산] · [설정 ▾] (누르면 산출 흐름 창)", (await q.locator("header > button", { hasText: /^산출 흐름$/ }).count()) === 0 && (await q.locator("header > button", { hasText: "보험료 계산" }).count()) === 1 && (await q.locator("header summary", { hasText: "설정" }).count()) === 1);
-  ok("[열기] 는 [불러오기]", (await q.locator("header > button.btn-primary", { hasText: /^불러오기$/ }).count()) === 1 && (await q.locator("header button", { hasText: /^열기$/ }).count()) === 0);
+  ok("공유 화면: 내보내기 = Word .docx 둘 · 한글 .hwpx 둘 · 조건 .yaml · 패키지로 저장 — 개발중 항목은 보이지 않는다",
+    JSON.stringify(expItems.map((x) => x[0])) === JSON.stringify(["Word .docx", "Word .docx (작성 안내 없이)", "한글 .hwpx", "한글 .hwpx (작성 안내 없이)", "조건 파일 .yaml", "패키지로 저장"]) && expItems.every((x) => !x[1])
+    && !(await q.textContent("details[open] .menu-list")).includes("개발중"), JSON.stringify(expItems));
+  ok("공유 화면: 머리에 [＝ 보험료 계산] · [더 보기 ▾] (설정 · 산출 흐름 단추 없음)", (await q.locator("header button", { hasText: /^산출 흐름$/ }).count()) === 0 && (await q.locator("header .head-core > button", { hasText: "보험료 계산" }).count()) === 1 && (await q.locator("header summary", { hasText: "더 보기" }).count()) === 1 && (await q.locator("header summary", { hasText: "설정" }).count()) === 0);
+  await q.keyboard.press("Escape");
+  await q.click("summary:has-text('불러오기')");
+  ok("[불러오기 ▾] = 파일 열기 · 고친 산출방법서 반영 · 최근 작업", (await q.locator("details[open] .menu-list button", { hasText: "파일 열기" }).count()) === 1 && (await q.locator("details[open] .menu-list button", { hasText: "고친 산출방법서 반영" }).count()) === 1 && (await q.locator("header button", { hasText: /^열기$/ }).count()) === 0);
+  ok("공유 화면: 산출방법서 탭은 산출방법서 · Word 만(LaTeX · Markdown 은 개발자 화면)", (await q.locator("button.tab", { hasText: /^LaTeX/ }).count()) === 0 && (await q.locator("button.tab", { hasText: /^Word$/ }).count()) === 1);
   await q.keyboard.press("Escape");
   await q.click("summary:has-text('샘플')");
   const shared = await q.$$eval("details[open] .menu-list button", (bs) => bs.map((x) => x.textContent));
@@ -1018,7 +1032,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
   ok("암보험: 탭 셋(주계약 · 암입원특약 · 암수술특약) · 사망률 없음 · 보험료가 나온다", tabs.length === 3 && tabs[1].includes("암입원특약") && tabs[2].includes("암수술특약")
     && (await q.locator(".doc-body tr", { hasText: "사망률" }).count()) === 0 && trialC.includes("240,270"), `${tabs.join(" / ")} · ${trialC.slice(0, 120)}`);
   // 산출 흐름 — 계약 단위가 여럿이면 단위 탭(주계약 · 특약)으로 나눠 보인다, 합계는 늘 전체
-  await q.click("header > button:has-text('보험료 계산')");
+  await q.click("header .head-core > button:has-text('보험료 계산')");
   await q.waitForSelector("[role=dialog][aria-label='산출 흐름'] [data-flow=total]");
   const qFlowTabs = await q.$$eval("[role=dialog][aria-label='산출 흐름'] [role=tablist][aria-label='계약 단위'] [role=tab]", (e) => e.map((x) => x.textContent));
   await q.click("[role=dialog][aria-label='산출 흐름'] [role=tab]:has-text('암입원특약')");
@@ -1167,7 +1181,7 @@ const ok = (name, cond, extra = "") => log.push(`${cond ? "PASS" : "FAIL"}  ${na
     lcDoc3.includes("매년 10%") && lcYear < lcBefore && (await lc.locator(af("사망보장 배수")).count()) === 0,
     `${lcBefore} → ${lcYear} · 매년 ${lcDoc3.includes("매년 10%")}`);
   // 엑셀 — 발생후 보장의 2차원 계산은 「발생후1」 장의 수식 (값 칸이 아니다)
-  await lc.click("header > button:has-text('보험료 계산')");
+  await lc.click("header .head-core > button:has-text('보험료 계산')");
   const LCF = "[role=dialog][aria-label='산출 흐름']";
   await lc.waitForSelector(LCF);
   const [lcDl] = await Promise.all([lc.waitForEvent("download"), lc.click(`${LCF} button:has-text('엑셀/VBA 내려받기')`)]);

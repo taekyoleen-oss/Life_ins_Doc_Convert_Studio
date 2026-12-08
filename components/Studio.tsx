@@ -36,7 +36,7 @@ import { DOCX_MIME, download, exporters } from "@/lib/export";
 import { STANDARDS, standardFile, standardSpec, toStandardDocx, toStandardHwpx } from "@/lib/standards";
 import { HWPX_MIME } from "@/lib/methoddoc/hwpx";
 import { DOC_FORMATS, readSettings, SETTINGS0, writeSettings, type Settings } from "@/lib/settings";
-import { SettingsMenu } from "./SettingsMenu";
+import { Hint } from "./Tip";
 import { addEmptyColumn, attachTables, autoMap, linkGroups, linkNote, newRateId, ratesWithoutTable, sanitizeSheet, sheetFromDoc, sheetFromFile, sheetFromSpec, sheetFromText, unlinkRate, unlinkedGroups, type Sheet, type SheetState } from "@/lib/sheet";
 import { DOC_PARTS, SECTION_OF, formulaSnippet, inlineSnippet, type FormulaSample } from "@/lib/snippets";
 import { buildPackage, isPackage, PACKAGE_EXT, readPackage } from "@/lib/package";
@@ -136,7 +136,9 @@ export default function Studio() {
   const [processOpen, setProcessOpen] = useState(false);
   const [allSamples, setAllSamples] = useState(false);
   /** 공유 테스트 안내 — 처음 여는 사람에게 펼쳐 두고, 닫으면 다시 펼치지 않는다(머리의 [테스트 안내]로 다시) */
-  const [guide, setGuide] = useState(false);
+  const [guide, setGuide] = useState(false);              // [더 보기 → 테스트 안내] 창
+  const [firstVisit, setFirstVisit] = useState(false);    // 처음 연 사람에게만 한 줄 안내(닫으면 guide-v1)
+  const closeGuide = () => { setGuide(false); setFirstVisit(false); writeJson(`${KEY}:guide-v1`, 1); };
   /** 설정 — 문서 형식(Word 중심 / 한글 중심). 이 브라우저에만 기억한다 */
   const [settings, setSettings] = useState<Settings>(SETTINGS0);
   useEffect(() => { setSettings(readSettings()); }, []);
@@ -236,7 +238,7 @@ export default function Studio() {
       writeJson(SV3, 1);
     }
     setAllSamples(urlParam("all") !== null);
-    setGuide(!readJson(`${KEY}:guide-v1`));
+    setFirstVisit(!readJson(`${KEY}:guide-v1`));
     // 주소로 고른 샘플 — 저장된 작업 대신 그 샘플 세트를 연다
     const pick = SAMPLES.find((x) => x.id === urlParam("sample"));
     if (pick) {
@@ -762,7 +764,10 @@ export default function Studio() {
   const print = () => { setTab("doc"); showPane("doc"); setTimeout(() => window.print(), 150); };
 
   const s = parsed.spec;
-  const tabs: [Tab, string][] = [["doc", "산출방법서"], ["latex", `LaTeX${latex.dirty ? " ●" : ""}`], ["markdown", `Markdown${md.dirty ? " ●" : ""}`], ["word", fmt.name],
+  // 산출방법서 · Word(한글) · 원문이 핵심 — LaTeX · Markdown 원문 편집은 개발자 화면(?all)이거나 그 탭을 쓰는 중일 때만(사용자 요청 2026-12-08)
+  const srcTabs = allSamples || tab === "latex" || tab === "markdown" || latex.dirty || md.dirty;
+  const tabs: [Tab, string][] = [["doc", "산출방법서"], ["word", fmt.name],
+    ...(srcTabs ? [["latex", `LaTeX${latex.dirty ? " ●" : ""}`], ["markdown", `Markdown${md.dirty ? " ●" : ""}`]] as [Tab, string][] : []),
     ...(original ? [["original", `원문 · ${original.name}`] as [Tab, string]] : [])];
   const right = visible("doc");
   const top = visible("cond") || right;
@@ -771,102 +776,128 @@ export default function Studio() {
 
   return (
     <div className="flex h-screen flex-col">
-      {/* ── 머리 ── */}
+      {/* ── 머리 — 핵심 단추 넷(불러오기 · 샘플 · 내보내기 · 보험료 계산)만 늘 보이고, 나머지는 [더 보기 ▾] (사용자 요청 2026-12-08) ── */}
       <header className="no-print z-10 flex items-center gap-2 border-b border-border bg-white/95 px-4 py-2 shadow-[0_1px_0_#0000000a] backdrop-blur">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/15-mascot-liger-face.svg" alt="라거" title="tkLeen 라거" className="h-8 w-8" />
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/brand/01-primary-transparent.svg" alt="tkLeen" title="tkLeen" className="-ml-1 h-7 w-7" />
         <h1 className="mr-1 font-title text-lg font-bold tracking-tight text-foreground">Life_ins_Doc_Convert_<span className="text-primary">Studio</span></h1>
-        <span className="mr-auto hidden text-xs text-muted-foreground lg:inline">산출방법서 ↔ 조건</span>
-        <div className="seg" role="group" aria-label="보기">
-          <span className="seg-label" title="이 묶음의 이름 — 아래 창(조건 · 산출방법서 · 위험률 표)을 켜고 끕니다">보기</span>
-          {PANES.map((p) => (
-            <button key={p} aria-pressed={visible(p)} className={visible(p) ? "seg-on" : ""} onClick={() => togglePane(p)} title={`${PANE_NAME[p]} ${visible(p) ? "숨기기" : "보이기"}`}>{PANE_NAME[p]}</button>
-          ))}
+        <span className="mr-auto hidden truncate text-xs text-muted-foreground xl:inline">{s.meta.productName || "상품"} · 산출방법서 ↔ 조건</span>
+        <div className="head-core">
+          <details className="menu">
+            <summary className="btn" data-tip="산출방법서 · 조건 · 패키지 · 위험률 표 파일을 엽니다">불러오기 ▾</summary>
+            <div className="menu-list right-0 menu-scroll" onClick={closeMenu}>
+              <button onClick={() => fileInput.current?.click()}>파일 열기…<small>산출방법서(Word · 한글 · PDF · LaTeX · Markdown) · 조건 YAML · 패키지 {PACKAGE_EXT} · 위험률 표(CSV · XLSX) — 창에 끌어다 놓아도 됩니다</small></button>
+              <button onClick={() => mergeInput.current?.click()}>고친 산출방법서 반영…<small>Word · 한글 · PDF — 바뀐 곳과 보험료 변화를 보고 고른 것만 지금 조건에 넣습니다</small></button>
+              <p className="menu-head">최근 작업 {recent.length ? `(${recent.length})` : "— 아직 없음"}</p>
+              {recent.map((r) => <button key={r.id} onClick={() => openRecent(r)}>{r.name}<small>{r.product || "(이름 없음)"} · {when(r.at)}{r.sheet ? ` · 위험률 표 ${r.sheet.sheet.head.length - 1}열` : ""}</small></button>)}
+              {recent.length > 0 && <button onClick={() => { setRecent([]); writeJson(`${KEY}:recent`, null); }}><small>최근 작업 목록 지우기</small></button>}
+            </div>
+          </details>
+          <input ref={fileInput} aria-label="열 파일" type="file" accept={`${ACCEPT},.csv,.tsv,.xlsx`} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void open(f); e.target.value = ""; }} />
+          <input ref={packageInput} aria-label="열 패키지" type="file" accept={PACKAGE_EXT} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openPackage(f); e.target.value = ""; }} />
+          <input ref={mergeInput} aria-label="고쳐 반영할 파일" type="file" accept={ACCEPT} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void applyFile(f); e.target.value = ""; }} />
+          <details className="menu">
+            <summary className="btn" data-tip="종신보험 · 암보험 등 견본 상품을 엽니다 (조건 · 산출방법서 · 위험률 표 한 세트)">샘플 ▾</summary>
+            <div className="menu-list right-0 menu-scroll" onClick={closeMenu}>
+              <p className="menu-head">샘플 세트 — 조건 · 산출방법서 · 위험률 표(기본 위험률)</p>
+              {(allSamples ? SAMPLES : SHARED_SAMPLES).map((x) => <button key={x.id} onClick={() => loadSample(x.yaml)}>{x.label}<small>{x.hint}</small></button>)}
+              {allSamples && <>
+                <p className="menu-head">산출방법서 샘플 (개발자 화면)</p>
+                <button onClick={() => loadSample(START_SAMPLE.yaml, "latex")}>LaTeX 산출방법서 고쳐 보기<small>종신보험 — 이율·배수를 고친 뒤 [조건에 반영]</small></button>
+                <button onClick={() => loadSample((SHARED_SAMPLES[1] ?? START_SAMPLE).yaml, "markdown")}>Markdown 산출방법서 고쳐 보기<small>암보험 — 면책 기간·보장금액을 바꿔 보기</small></button>
+              </>}
+            </div>
+          </details>
+          <details className="menu">
+            <summary className="btn" data-tip={`산출방법서(${fmt.name}) · 조건 파일 · 패키지를 내려받습니다`}>내보내기 ▾</summary>
+            <div className="menu-list right-0" onClick={closeMenu}>
+              <p className="menu-head">산출방법서</p>
+              {/* 설정의 문서 형식이 먼저 — 두 형식 모두 늘 쓸 수 있다 */}
+              {(hwp ? (["hwp", "word"] as const) : (["word", "hwp"] as const)).map((f) => {
+                const run = f === "hwp" ? exporters.hwpx : exporters.docx, name = `${DOC_FORMATS[f].name} ${DOC_FORMATS[f].ext}`;
+                return [
+                  <button key={f} onClick={() => run(specT)}>{name}<small>표준 산출방법서 — {DOC_FORMATS[f].name}에서 열어 고칩니다 · 작성 안내 포함</small></button>,
+                  <button key={`${f}-plain`} onClick={() => run(specT, false)}>{name} (작성 안내 없이)<small>출력·제출용</small></button>,
+                ];
+              })}
+              <p className="menu-head">조건 · 패키지</p>
+              <button onClick={() => exporters.yaml(yaml, s)}>조건 파일 .yaml</button>
+              <button onClick={savePackage}>패키지로 저장<small>{packageName()} — 조건 · 산출방법서 · 위험률 표를 한 파일로 ({PACKAGE_EXT}) · [불러오기]로 되살립니다</small></button>
+              {/* 추가기능(개발중) — 사용자에게 아직 공개하지 않는다. 개발자 주소(?all)에서만 보인다 */}
+              {allSamples && <>
+                <p className="menu-head">추가기능 (개발중) — 개발자 화면에서만 보임</p>
+                <button onClick={() => exporters.tex(sections, title, s)}>LaTeX .tex<small>xelatex 로 조판 (kotex)</small></button>
+                <button onClick={() => exporters.md(sections, title, s)}>Markdown .md</button>
+                <button onClick={() => exporters.html(sections, title, s)}>HTML .html<small>수식 포함 단독 파일</small></button>
+                <button onClick={print}>인쇄 · PDF 저장</button>
+              </>}
+            </div>
+          </details>
+          <button className="btn-primary" onClick={openCalc} data-tip="지금 조건으로 보험료를 계산하고 산출 과정(흐름도 · 그래프 · 파이썬 · 엑셀)을 엽니다">＝ 보험료 계산</button>
+          <Hint tip="보험료 계산 창에서 볼 수 있는 것" align="right" wide>
+            <p>왼쪽은 <b>산출 흐름</b>(상자를 누르면 그 단계의 식 · 값), 오른쪽은 <b>요약 · 그래프</b> · 대표연령 · 조건별 보험료 · 기수식 · 파이썬 · VBA 탭입니다.</p>
+            <p>계약(성별 · 나이 · 납입기간 · 가입금액)은 창 위 줄에서 바꾸면 바로 다시 계산합니다. 엑셀(.xlsm) · 파이썬(.zip)도 그 창에서 내려받습니다.</p>
+          </Hint>
         </div>
-        <button className="btn-primary" onClick={openCalc} title="보험료 산출 창을 엽니다 — 왼쪽은 산출 흐름(단계마다 식 · 파이썬 코드), 오른쪽은 요약 · 그래프 · 계산 시트 · 엑셀 · 파이썬 · VBA">＝ 보험료 계산</button>
-        <button className="btn-primary" onClick={() => fileInput.current?.click()} title="산출방법서(Word·PDF·한글·Markdown·LaTeX) · 조건 YAML · MethodSpec JSON · 위험률 표를 불러옵니다">불러오기</button>
-        <input ref={fileInput} aria-label="열 파일" type="file" accept={`${ACCEPT},.csv,.tsv,.xlsx`} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void open(f); e.target.value = ""; }} />
         <details className="menu">
-          <summary className="btn">패키지 ▾</summary>
-          <div className="menu-list right-0" onClick={closeMenu}>
-            <p className="menu-head">조건 · 산출방법서 · 위험률 표를 한 파일로 ({PACKAGE_EXT})</p>
-            <button onClick={savePackage}>패키지로 저장<small>{packageName()} — 조건 YAML · 산출방법서 {fmt.name}/Markdown · MethodSpec JSON{sheet?.map.some((m) => m.to === "rate") ? " · 위험률 표 CSV" : " (위험률 표 없음)"}</small></button>
-            <button onClick={() => packageInput.current?.click()}>패키지 열기…<small>{PACKAGE_EXT} — 든 것을 그대로 되살립니다 ([불러오기]나 끌어다 놓기도 됩니다)</small></button>
-            <p className="menu-head">최근 작업 {recent.length ? `(${recent.length})` : "— 아직 없음"}</p>
-            {recent.map((r) => <button key={r.id} onClick={() => openRecent(r)}>{r.name}<small>{r.product || "(이름 없음)"} · {when(r.at)}{r.sheet ? ` · 위험률 표 ${r.sheet.sheet.head.length - 1}열` : ""}</small></button>)}
-            {recent.length > 0 && <button onClick={() => { setRecent([]); writeJson(`${KEY}:recent`, null); }}><small>최근 작업 목록 지우기</small></button>}
+          <summary className="btn" data-tip="화면 구성 · 문서 형식 · 안내 · 사용법" data-tip-r="">더 보기 ▾</summary>
+          <div className="menu-list right-0">
+            <p className="menu-head">화면 — 보일 창</p>
+            {PANES.map((p) => (
+              <button key={p} role="menuitemcheckbox" aria-checked={visible(p)} className="menu-check" onClick={() => togglePane(p)}>{PANE_NAME[p]}</button>
+            ))}
+            <p className="menu-head">문서 형식 — 산출방법서를 주고받는 프로그램</p>
+            <div className="menu-row" role="radiogroup" aria-label="문서 형식">
+              {(Object.keys(DOC_FORMATS) as (keyof typeof DOC_FORMATS)[]).map((f) => (
+                <button key={f} role="radio" aria-checked={settings.docFormat === f} title={DOC_FORMATS[f].hint}
+                  onClick={() => saveSettings({ ...settings, docFormat: f })}>{DOC_FORMATS[f].name} 중심</button>
+              ))}
+            </div>
+            <hr />
+            <button onClick={(e) => { closeMenu(e); setGuide(true); }}>테스트 안내<small>무엇을 해 보면 되는지 · 저장 · 의견 보내기</small></button>
+            <button onClick={(e) => { closeMenu(e); setHelp(true); }}>사용법 (도움말)</button>
           </div>
         </details>
-        <input ref={packageInput} aria-label="열 패키지" type="file" accept={PACKAGE_EXT} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void openPackage(f); e.target.value = ""; }} />
-        <details className="menu">
-          <summary className="btn">샘플 ▾</summary>
-          <div className="menu-list right-0" onClick={closeMenu}>
-            <p className="menu-head">샘플 세트 — 조건 · 산출방법서 · 위험률 표(기본 위험률)</p>
-            {(allSamples ? SAMPLES : SHARED_SAMPLES).map((x) => <button key={x.id} onClick={() => loadSample(x.yaml)}>{x.label}<small>{x.hint}</small></button>)}
-            <p className="menu-head">산출방법서 샘플</p>
-            <button onClick={() => loadSample(START_SAMPLE.yaml, "latex")}>LaTeX 산출방법서 고쳐 보기<small>종신보험 — 이율·배수를 고친 뒤 [조건에 반영]</small></button>
-            <button onClick={() => loadSample((SHARED_SAMPLES[1] ?? START_SAMPLE).yaml, "markdown")}>Markdown 산출방법서 고쳐 보기<small>암보험 — 면책 기간·보장금액을 바꿔 보기</small></button>
-          </div>
-        </details>
-        <input ref={mergeInput} aria-label="고쳐 반영할 파일" type="file" accept={ACCEPT} className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void applyFile(f); e.target.value = ""; }} />
-        <details className="menu">
-          <summary className="btn">내보내기 ▾</summary>
-          <div className="menu-list right-0" onClick={closeMenu}>
-            <p className="menu-head">산출방법서</p>
-            {/* 설정의 문서 형식이 먼저 — 두 형식 모두 늘 쓸 수 있다 */}
-            {(hwp ? (["hwp", "word"] as const) : (["word", "hwp"] as const)).map((f) => {
-              const run = f === "hwp" ? exporters.hwpx : exporters.docx, name = `${DOC_FORMATS[f].name} ${DOC_FORMATS[f].ext}`;
-              return [
-                <button key={f} onClick={() => run(specT)}>{name}<small>표준 산출방법서 — {DOC_FORMATS[f].name}에서 열어 고칩니다 · 작성 안내 포함</small></button>,
-                <button key={`${f}-plain`} onClick={() => run(specT, false)}>{name} (작성 안내 없이)<small>출력·제출용</small></button>,
-              ];
-            })}
-            <p className="menu-head">조건</p>
-            <button onClick={() => exporters.yaml(yaml, s)}>조건 파일 .yaml</button>
-            <p className="menu-head">고친 산출방법서 → 조건</p>
-            <button onClick={() => mergeInput.current?.click()}>고친 산출방법서 반영…<small>Word · 한글 · PDF — 바뀐 곳과 보험료 변화를 보고 고른 것만 지금 조건에 넣습니다</small></button>
-            {/* 추가기능(개발중) — 사용자에게 아직 공개하지 않는다. 공유 화면에서는 누를 수 없고, 개발자 주소(?all)에서만 켜진다 */}
-            <p className="menu-head">추가기능 (개발중){allSamples ? " — 개발자 화면에서만 켜짐" : ""}</p>
-            <fieldset disabled={!allSamples} className="menu-dev" title={allSamples ? undefined : "개발 중인 기능입니다 — 아직 쓸 수 없습니다"}>
-              <button onClick={() => exporters.tex(sections, title, s)}>LaTeX .tex<small>xelatex 로 조판 (kotex)</small></button>
-              <button onClick={() => exporters.md(sections, title, s)}>Markdown .md</button>
-              <button onClick={() => exporters.html(sections, title, s)}>HTML .html<small>수식 포함 단독 파일</small></button>
-              <button onClick={print}>인쇄 · PDF 저장</button>
-            </fieldset>
-          </div>
-        </details>
-        <SettingsMenu value={settings} onChange={saveSettings} />
-        <button className="btn" onClick={() => setGuide((v) => !v)} aria-pressed={guide} title="공유 테스트 안내 — 무엇을 해 보면 되는지 · 저장 · 의견 보내기">테스트 안내</button>
-        <button className="btn" onClick={() => setHelp(true)}>도움말</button>
       </header>
       {/* 좁은 화면 — 넓은 PC 화면 기준으로 만든 앱이라 알린다(CSS 가 1100px 아래에서만 보인다) */}
       <p className="narrow-warn no-print">이 앱은 <b>PC 화면(가로 1280px 이상, 크롬·엣지)</b> 기준입니다. 휴대폰·좁은 창에서는 칸이 겹치거나 잘릴 수 있습니다.</p>
+      {/* 처음 연 사람에게만 — 한 줄로 시작 방법을 알리고, 자세한 것은 [테스트 안내] 창 */}
+      {firstVisit && !guide && (
+        <p className="start-bar no-print" role="status">
+          <span><b>처음 오셨나요?</b> 왼쪽 카드를 열어 조건을 고치면 오른쪽 산출방법서가 함께 바뀝니다. 보험료는 <b>[＝ 보험료 계산]</b>으로 봅니다.</span>
+          <button className="pane-tool" onClick={() => setGuide(true)}>테스트 안내 보기</button>
+          <span className="flex-1" />
+          <button className="pane-tool" aria-label="안내 닫기" onClick={closeGuide}>닫기 ×</button>
+        </p>
+      )}
       {guide && (
-        <section className="guide-bar no-print" aria-label="테스트 안내">
-          <div className="guide-cols">
-            <div>
-              <h2>무엇을 해 보면 되나요</h2>
-              <ol>
-                <li>[샘플 ▾]에서 <b>종신보험</b> 또는 <b>암보험</b>을 엽니다(암보험은 주계약·암입원특약·암수술특약 탭).</li>
-                <li>맨 위 <b>[산출 조건]</b>에서 성별·나이·납입기간·가입금액을 바꾸면 보험료가 바로 바뀝니다(담보 보험료는 10원 미만 버림).</li>
-                <li>왼쪽 카드(M01~M09)를 열거나 칸을 고르면 오른쪽 산출방법서의 그 자리가 노랗게 표시됩니다.</li>
-                <li><b>[＝ 보험료 계산]</b>으로 한 해 한 줄의 계산 표를, [{fmt.name}] 탭에서 산출방법서 {fmt.name} 파일을 받아 볼 수 있습니다([설정 ▾]에서 Word · 한글을 고릅니다).</li>
-              </ol>
+        <div className="modal-back no-print" onClick={() => setGuide(false)}>
+          <section className="modal guide-bar" aria-label="테스트 안내" onClick={(e) => e.stopPropagation()}>
+            <div className="guide-cols">
+              <div>
+                <h2>무엇을 해 보면 되나요</h2>
+                <ol>
+                  <li>[샘플 ▾]에서 <b>종신보험</b> 또는 <b>암보험</b>을 엽니다(암보험은 주계약·암입원특약·암수술특약 탭).</li>
+                  <li>왼쪽 위 <b>[산출 조건]</b>에서 성별·나이·납입기간·가입금액을 바꾸면 보험료가 바뀝니다(담보 보험료는 10원 미만 버림).</li>
+                  <li>왼쪽 카드를 열거나 칸을 고르면 오른쪽 산출방법서의 그 자리가 노랗게 표시됩니다.</li>
+                  <li><b>[＝ 보험료 계산]</b>으로 산출 과정과 그래프를, [{fmt.name}] 탭에서 산출방법서 {fmt.name} 파일을 받아 볼 수 있습니다([더 보기 ▾]에서 Word · 한글을 고릅니다).</li>
+                </ol>
+              </div>
+              <div>
+                <h2>저장과 공유</h2>
+                <p>작업은 <b>이 브라우저에만</b> 자동 저장됩니다. 다른 사람에게 보여 주려면 <b>[내보내기 ▾ → 패키지로 저장]</b>한 <code>.lifepkg</code> 파일을 보내고, 받은 사람은 [불러오기]로 엽니다.</p>
+                <p>위험률은 모두 가상의 값(경험생명표(가상))입니다. PC 화면(가로 1280px 이상)에서 써 주세요.</p>
+              </div>
+              <div>
+                <h2>의견 보내기</h2>
+                <p>이상한 값·불편한 점은 화면 캡처와 함께 <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer">GitHub 이슈</a>로 남기거나, 이 앱을 공유해 준 담당자에게 알려 주세요.</p>
+                <button className="btn-primary" onClick={closeGuide}>안내 닫기</button>
+              </div>
             </div>
-            <div>
-              <h2>저장과 공유</h2>
-              <p>작업은 <b>이 브라우저에만</b> 자동 저장됩니다. 다른 사람에게 보여 주려면 <b>[패키지 ▾ → 패키지로 저장]</b>한 <code>.lifepkg</code> 파일을 보내고, 받은 사람은 [불러오기]로 엽니다.</p>
-              <p>위험률은 모두 가상의 값(경험생명표(가상))입니다. PC 화면(가로 1280px 이상)에서 써 주세요.</p>
-            </div>
-            <div>
-              <h2>의견 보내기</h2>
-              <p>이상한 값·불편한 점은 화면 캡처와 함께 <a href={FEEDBACK_URL} target="_blank" rel="noopener noreferrer">GitHub 이슈</a>로 남기거나, 이 앱을 공유해 준 담당자에게 알려 주세요.</p>
-              <button className="btn-primary" onClick={() => { setGuide(false); writeJson(`${KEY}:guide-v1`, 1); }}>안내 닫기</button>
-            </div>
-          </div>
-        </section>
+          </section>
+        </div>
       )}
 
       {/* ── 본문: 위(조건 | 산출방법서) · 아래(위험률 표) ── */}
@@ -877,6 +908,11 @@ export default function Studio() {
               <section className="no-print flex min-h-0 min-w-0 flex-col" style={{ flex: right ? `0 0 ${layout.split * 100}%` : "1 1 0" }}>
                 <div className="pane-head">
                   <b>조건</b>
+                  <Hint tip="카드를 차례로 열어 상품 조건을 고칩니다 — 오른쪽 산출방법서가 함께 바뀝니다">
+                    <p>카드 차례가 산출방법서 차례입니다(문서 정보 → 개요 → 이율 → 위험률 → 사업비 → 합성 → 유지자 → 보험금 → 보장 → 보험료 → 준비금).</p>
+                    <p>칸을 고르면 오른쪽 산출방법서의 그 자리가 노랗게 표시되고, 산출방법서를 누르면 여기 그 칸이 표시됩니다. 카드 머리의 <b>?</b> 는 그 카드 설명, [수식 보이기]는 그 카드의 식입니다.</p>
+                    <p>[YAML]은 같은 조건을 글(조건 파일)로 봅니다. 작업은 이 브라우저에 자동 저장되고 ↶ 로 되돌립니다.</p>
+                  </Hint>
                   <div className="seg" role="tablist" aria-label="조건 보기">
                     {(["form", "yaml"] as const).map((t) => (
                       <button key={t} role="tab" aria-selected={layout.left === t} className={layout.left === t ? "seg-on" : ""} onClick={() => setLayout((l) => ({ ...l, left: t }))}
@@ -887,7 +923,7 @@ export default function Studio() {
                     <button className="pane-tool" disabled={!histN.past} onClick={() => restore(-1)} title="마지막 입력·변경을 되돌립니다 (Ctrl+Z — 칸 밖에서)">↶ 되돌리기{histN.past ? ` ${histN.past}` : ""}</button>
                     <button className="pane-tool" disabled={!histN.future} onClick={() => restore(1)} title="되돌린 것을 다시 합니다 (Ctrl+Shift+Z)">↷ 다시</button>
                   </span>
-                  <button className={`btn ${palLeft ? "btn-on" : ""}`} onClick={() => setPalLeft((v) => !v)} title="견본 식을 조건 M09(따로 적는 식) 에 더합니다">＋ 수식 더하기</button>
+                  <button className={`pane-tool ${palLeft ? "btn-on" : ""}`} aria-pressed={palLeft} onClick={() => setPalLeft((v) => !v)} data-tip="견본 식을 조건 M09(따로 적는 식)에 더합니다">＋ 수식 더하기</button>
                   <span className="flex-1" />
                   {syntaxErrors.length > 0 && <span className="truncate rounded bg-rose-100 px-1.5 text-rose-700">{syntaxErrors[0].line}줄: {syntaxErrors[0].message}</span>}
                   {tools("cond")}
@@ -911,14 +947,15 @@ export default function Studio() {
                   {tabs.map(([t, label]) => (
                     <button key={t} onClick={() => setTab(t)} className={`tab ${t === "original" ? "tab-shrink" : ""} ${tab === t ? "tab-on" : ""}`}>{label}</button>
                   ))}
+                  <span className="pb-1"><Hint tip="산출방법서 블록을 누르면 왼쪽에서 그 조건이 표시됩니다">
+                    <p>[{fmt.name}] 탭에서 산출방법서를 내려받아 고친 뒤 올리면, 바뀐 곳과 보험료 변화를 보고 고른 것만 조건에 넣습니다.</p>
+                    <p>[원문]은 불러온 회사 산출방법서에서 어디를 읽었는지 보여 줍니다. 식을 더하려면 왼쪽 [＋ 수식 더하기].</p>
+                  </Hint></span>
                   <span className="flex-1" />
                   <span className="pb-1">{tools("doc")}</span>
                 </div>
                 {tab === "doc" && (
                   <div className="print-block flex min-h-0 flex-1 flex-col">
-                    <div className="no-print pane-head">
-                      <span className="truncate text-muted-foreground">블록을 누르면 왼쪽에서 그 조건이 표시됩니다 — 식을 더하려면 왼쪽 [＋ 수식 더하기]</span>
-                    </div>
                     <div className="thin-scroll min-h-0 flex-1 overflow-auto bg-white">
                       <DocPreview sections={sections} title={title} highlight={leftSel} changed={changed} follow={follow} onPick={pickPaths} part={docPart ?? undefined} onPart={(u) => setUnitWant((w) => ({ u, n: w.n + 1 }))} />
                     </div>

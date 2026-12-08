@@ -15,6 +15,7 @@ import { newRateId } from "@/lib/sheet";
 import { SECTION_OF } from "@/lib/snippets";
 import { formulaHtml } from "./DocPreview";
 import FormulaPalette from "./FormulaPalette";
+import { Hint } from "./Tip";
 
 /**
  * 조건 입력 화면 — YAML 을 몰라도 칸을 채워 조건을 만든다.
@@ -230,13 +231,13 @@ function Card({ c, index, open, onToggle, showF, onToggleF, onDoc }: { c: CardDe
             </div>
           )}
         </div>
-        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+        <div className="card-tools" onClick={(e) => e.stopPropagation()}>
           {/* 산출방법서를 다른 곳으로 옮겨 본 뒤에도 이 카드의 자리로 돌아간다 */}
-          <button type="button" className="card-doc" onClick={onDoc} title="오른쪽 산출방법서를 이 카드의 내용이 있는 자리로 옮겨 비춥니다">산출방법서</button>
+          <button type="button" className="card-doc" onClick={onDoc} data-tip="오른쪽 산출방법서를 이 카드의 자리로 옮겨 비춥니다">산출방법서</button>
           {/* 식이 있는 카드만 — 기본은 숨김(값부터 보고, 필요할 때 켠다) */}
           {c.formulas && <button type="button" className={`card-fx ${showF ? "on" : ""}`} onClick={onToggleF}
-            title={showF ? "이 카드의 식을 감춥니다 — 값만 보고 싶을 때" : "이 카드의 식을 보입니다 — 고치기도 여기서"}>{showF ? "수식 숨기기" : "수식 보이기"}</button>}
-          <button type="button" className={`card-icon ${help ? "text-primary" : ""}`} onClick={() => setHelp((v) => !v)} title="설명 보기">ⓘ</button>
+            data-tip={showF ? "이 카드의 식을 감춥니다 — 값만 보고 싶을 때" : "이 카드의 식을 보입니다 — 고치기도 여기서"}>{showF ? "수식 숨기기" : "수식 보이기"}</button>}
+          <button type="button" className={`card-icon card-q ${help ? "on" : ""}`} aria-expanded={help} aria-label="이 카드 설명" onClick={() => setHelp((v) => !v)} data-tip="이 카드에서 정하는 것 — 누르면 자세한 설명" data-tip-r="">?</button>
         </div>
         <button type="button" className="card-toggle" aria-expanded={open} aria-label={open ? "접기" : "펼치기"} title={open ? "접기" : "펼치기"} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{open ? "︿" : "﹀"}</button>
       </header>
@@ -1421,7 +1422,8 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
   const combos = useMemo(() => comboModels(spec), [spec]);
   const survs = useMemo(() => survivorModels(spec, combos), [spec, combos]);
   const calc = useMemo(() => computeSpec(spec, calcOn), [spec, calcOn]);
-  const byPay = useMemo(() => computeByPayMethod(spec, calcOn), [spec, calcOn]);
+  const [payOpen, setPayOpen] = useState(false);
+  const byPay = useMemo(() => (payOpen ? computeByPayMethod(spec, calcOn) : null), [spec, calcOn, payOpen]);
   // 한 해 한 줄의 표는 그 값을 보이는 카드를 열었을 때만 — 보험금(Cx·Mx) · 준비금·환급금
   const needSheets = open.includes("M08") || open.includes("B01"), needSurv = open.includes("S01");
   const sheets = useMemo(() => {
@@ -1764,7 +1766,10 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
         {/* 시산보험료 조건 — 산출방법서의 정보가 아니라 "이 조건으로 계산해 보는" 계약 한 점. 조건 파일에 저장하지 않는다 */}
         {savings ? (
           <div className="trial-bar">
-            <b>산출 조건</b>
+            <b className="trial-title">산출 조건 <Hint tip="적립액을 계산해 보는 계약 한 점 — 조건 파일에 저장하지 않습니다">
+              <p>적립형은 월납 전기납이고, 식과 값은 기본보험료 1원당이라 맨 뒤에 기본보험료를 곱합니다.</p>
+              <p>[＝ 적립액 계산]은 예시 셋(공시 · 평균공시 · 최저보증)의 계약자적립액 · 환급금과 산출 과정을 엽니다.</p>
+            </Hint></b>
             <select className="inp" value={calcOn.sex ?? "M"} onChange={(e) => setCalcOn({ ...calcOn, sex: e.target.value as Sex })}><option value="M">남</option><option value="F">여</option></select>
             <select className="inp" value={calcOn.age} onChange={(e) => setCalcOn({ ...calcOn, age: Number(e.target.value) })}>{[20, 30, 40, 50, 60].map((a) => <option key={a} value={a}>{a}세</option>)}</select>
             <select className="inp" aria-label="보험기간" value={savingsTerm(sp, calcOn.payYears)} title="보험기간 — 전기납 월납 (M01 가입 조건의 보험기간)" onChange={(e) => setCalcOn({ ...calcOn, payYears: Number(e.target.value), freq: 12 })}>
@@ -1780,11 +1785,13 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
             )}
             <span className="trial-out">만기환급금 <b>{savCredited ? won0(savCredited.w) : "—"}</b>원 · 환급률 <b>{savCredited ? (savCredited.ratio * 100).toFixed(1) : "—"}</b>% <small>(공시이율 {pct(sp.savings!.credited)})</small></span>
             <button type="button" className="btn" onClick={onPremiumSheet}>＝ 적립액 계산</button>
-            <span className="fld-hint w-full">적립액을 계산해 보는 계약 한 점입니다 — 조건 파일에 저장하지 않습니다. 적립형은 월납 전기납이고, 식과 값은 기본보험료 1원당이라 맨 뒤에 기본보험료를 곱합니다.</span>
           </div>
         ) : <>
         <div className="trial-bar">
-          <b>산출 조건</b>
+          <b className="trial-title">산출 조건 <Hint tip="보험료를 계산해 보는 계약 한 점 — 조건 파일에 저장하지 않습니다">
+            <p>성별 · 나이 · 보험기간 · 납입기간 · 납입방법 · 가입금액을 바꾸면 보험료가 바로 바뀝니다. 산출방법서의 정보가 아니라서 조건 파일에는 저장하지 않습니다.</p>
+            <p>보험료 = 가입금액 × 배수의 담보 보험료 합{units.length > 1 ? " (주계약 + 특약)" : ""}, 담보마다 10원 미만 버림. 산출 과정 · 그래프 · 엑셀은 위 [＝ 보험료 계산].</p>
+          </Hint></b>
           <select className="inp" value={calcOn.sex ?? "M"} onChange={(e) => setCalcOn({ ...calcOn, sex: e.target.value as Sex })}><option value="M">남</option><option value="F">여</option></select>
           <select className="inp" value={calcOn.age} onChange={(e) => setCalcOn({ ...calcOn, age: Number(e.target.value) })}>{[0, 20, 30, 40, 50, 60].map((a) => <option key={a} value={a}>{a}세</option>)}</select>
           {(() => {
@@ -1813,14 +1820,18 @@ export default function ConditionForm({ yaml, spec, errors, onEdit, highlight, c
             {(SUM_ASSURED.some(([v]) => v === sumAssured) ? SUM_ASSURED : [...SUM_ASSURED, [sumAssured, krw(sumAssured)] as [number, string]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           <span className="trial-out">10만원당 <b>{won0(totalPer100k)}</b>원 · {PAY_METHODS.find(([v]) => v === calcOn.freq)?.[1] ?? "회당"} <b>{won0(calc.premium)}</b>원</span>
-          <table className="trial-pay" title="납입방법마다 보험료 — 보험금의 현가는 같고 납입기수 N* 만 다르다">
-            <tbody>
-              <tr>{byPay.map((r) => <th key={r.freq} className={r.freq === calcOn.freq ? "on" : ""}>{r.label}</th>)}</tr>
-              <tr>{byPay.map((r) => <td key={r.freq} className={r.freq === calcOn.freq ? "on" : ""}>{won0(r.premium)}원 <small>({won0(r.per100k)})</small></td>)}</tr>
-            </tbody>
-          </table>
-          <button type="button" className="btn" onClick={onPremiumSheet}>＝ 보험료 계산</button>
-          <span className="fld-hint w-full">보험료를 계산해 보는 계약 한 점입니다 — 산출방법서의 정보가 아니라서 조건 파일에 저장하지 않습니다. 납입방법별 보험료는 가입금액 × 배수의 담보 보험료 합{units.length > 1 ? " (주계약 + 특약)" : ""}입니다.</span>
+          {/* 납입방법별 보험료 — 펼칠 때만 계산한다(납입방법 넷을 한꺼번에 세우므로) */}
+          <details className="trial-more" open={payOpen} onToggle={(e) => setPayOpen((e.currentTarget as HTMLDetailsElement).open)}>
+            <summary>납입방법별 보험료</summary>
+            {byPay && (
+              <table className="trial-pay" title="납입방법마다 보험료 — 보험금의 현가는 같고 납입기수 N* 만 다르다">
+                <tbody>
+                  <tr>{byPay.map((r) => <th key={r.freq} className={r.freq === calcOn.freq ? "on" : ""}>{r.label}</th>)}</tr>
+                  <tr>{byPay.map((r) => <td key={r.freq} className={r.freq === calcOn.freq ? "on" : ""}>{won0(r.premium)}원 <small>({won0(r.per100k)})</small></td>)}</tr>
+                </tbody>
+              </table>
+            )}
+          </details>
         </div>
         {/* 계약 단위 탭 — 주계약과 특약. 보장·납입 카드가 그 단위의 담보만 보이고, 엑셀은 단위마다 한 장 */}
         <div className="unit-tabs" role="tablist" aria-label="계약 단위">

@@ -515,3 +515,72 @@ tr.doc-changed > td:first-child { box-shadow: inset 3px 0 0 var(--changed); }
 .calc-xlsx-grid td.xf { color: #1d4f7a; font-family: var(--font-jetbrains), monospace; }
 .calc-guide pre, .calc-code { margin: 0; font-family: var(--font-jetbrains), monospace; font-size: 11.5px; line-height: 1.5; white-space: pre; background: #f8fafc; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; overflow: auto; }
 .calc-code { min-height: 300px; flex: 1; }
+
+/* ---------- 설명 — 마우스를 올리면 짧은 설명(data-tip), ? 를 누르면 자세한 설명(사용자 요청 2026-12-08) ---------- */
+[data-tip] { position: relative; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after {
+  content: attr(data-tip); position: absolute; z-index: 60; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: 280px; white-space: normal; text-align: left; pointer-events: none;
+  background: #24303c; color: #fff; font-size: 11.5px; font-weight: 400; line-height: 1.45; letter-spacing: 0;
+  padding: 5px 9px; border-radius: 7px; box-shadow: 0 4px 14px #0f172a33;
+  animation: tip-in .12s ease-out .25s both;
+}
+[data-tip-r]:hover::after, [data-tip-r]:focus-visible::after { left: auto; right: 0; transform: none; }
+[data-tip-l]:hover::after, [data-tip-l]:focus-visible::after { left: 0; transform: none; }
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+.hint { position: relative; display: inline-flex; vertical-align: middle; }
+.hint-q { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 999px; border: 1px solid #c3ccd6; background: #fff; color: #7b8794; font-size: 10.5px; font-weight: 700; line-height: 1; cursor: help; flex: none; }
+.hint-q:hover, .hint-q[aria-expanded=true] { border-color: var(--primary); color: var(--primary); background: var(--accent); }
+.hint-pop { position: absolute; z-index: 70; top: calc(100% + 6px); left: -6px; width: 300px; max-width: min(300px, 80vw); display: flex; flex-direction: column; gap: 4px;
+  background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px #0f172a24; padding: 9px 11px; font-size: 12px; line-height: 1.55; color: var(--foreground); text-align: left; white-space: normal; font-weight: 400; cursor: auto; }
+.hint-pop.hint-right { left: auto; right: -6px; }
+.hint-pop.hint-wide { width: 380px; max-width: min(380px, 86vw); }
+.hint-pop > b { font-weight: 600; color: #2d6a96; }
+.hint-more { color: #475569; display: flex; flex-direction: column; gap: 4px; }
+.hint-more p { margin: 0; }
+.hint-more ul, .hint-more ol { margin: 0; padding-left: 1.1em; }
+
+/* ---------- 단순화한 머리 — 핵심 단추 넷 + [더 보기 ▾] ---------- */
+.head-core { display: flex; align-items: center; gap: 6px; }
+.menu-list .menu-check { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.menu-list .menu-check::after { content: ""; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #b6c2ce; flex: none; }
+.menu-list .menu-check[aria-checked=true]::after { background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; border-color: var(--primary); }
+.menu-list .menu-row { display: flex; gap: 4px; padding: 2px 4px 4px; }
+.menu-list .menu-row > button { flex: 1; align-items: center; border: 1px solid var(--border); padding: 5px 8px; }
+.menu-list .menu-row > button[aria-checked=true] { border-color: var(--primary); background: var(--accent); color: var(--primary); font-weight: 600; }
+.menu-list hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
+.menu-scroll { max-height: 70vh; overflow: auto; }
+.start-bar { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #cfe3f1; background: #eef5fb; padding: 6px 16px; font-size: 12.5px; color: #2d4a63; }
+.start-bar b { color: #2d6a96; }
+.start-bar .pane-tool { font-size: 12px; }
+
+/* ---------- 산출 조건 줄 — 한 줄로 · 납입방법별 표는 펼칠 때만 ---------- */
+.trial-title { display: inline-flex; align-items: center; gap: 4px; }
+.trial-more { flex: 1 0 100%; font-size: 12px; }
+.trial-more > summary { cursor: pointer; color: var(--muted-foreground); width: max-content; list-style: none; padding: 1px 0; }
+.trial-more > summary::-webkit-details-marker { display: none; }
+.trial-more > summary::before { content: "▸ "; }
+.trial-more[open] > summary::before { content: "▾ "; }
+.trial-more > summary:hover { color: var(--primary); }
+.trial-more .trial-pay { margin-top: 4px; }
+.trial-pending { color: var(--muted-foreground); font-weight: 400; }
+
+/* ---------- 카드 묶음 제목 · 카드 머리 단순화 ---------- */
+.card-group { margin: 6px 2px -2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; color: #7b8794; display: flex; align-items: center; gap: 8px; }
+.card-group::after { content: ""; flex: 1; border-top: 1px dashed #d6dde4; }
+.card-tools { display: flex; align-items: center; gap: 4px; }
+.tab-more { position: relative; }
+.tab-more > select { appearance: none; border: 0; background: transparent; font-size: 12.5px; color: var(--muted-foreground); padding: 4px 18px 6px 8px; cursor: pointer; }
+.tab-more::after { content: "▾"; position: absolute; right: 5px; top: 5px; font-size: 10px; color: var(--muted-foreground); pointer-events: none; }
+.tab-more.on > select { color: var(--primary); font-weight: 600; }
+.modal.guide-bar { max-width: 1040px; width: 100%; border: 0; background: #fff; padding: 20px 24px; font-size: 13px; }
+.modal.guide-bar h2 { font-size: 13.5px; }
+.modal.guide-bar ol { display: block; }
+/* 카드 머리 단추 — 접힌 카드에서는 흐리게(마우스를 올리거나 펼치면 또렷하게), 설명은 둥근 ? */
+.card .card-tools .card-doc, .card .card-tools .card-fx { opacity: 0; transition: opacity .12s; }
+.card:hover .card-tools .card-doc, .card:hover .card-tools .card-fx, .card-open .card-tools .card-doc, .card-open .card-tools .card-fx,
+.card .card-tools :focus-visible { opacity: 1; }
+.card-q { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; margin-left: 2px; border-radius: 999px; border: 1px solid #c3ccd6; background: #fff; color: #7b8794; font-size: 11px; font-weight: 700; line-height: 1; cursor: help; }
+.card-q:hover, .card-q.on { border-color: var(--primary); color: var(--primary); background: var(--accent); }
+.trial-bar .inp.trial-fixed { width: auto; padding: 3px 10px; font-size: 12.5px; }
+details[open] > summary[data-tip]::after { display: none; }   /* 메뉴를 연 뒤에는 짧은 설명이 메뉴를 가리지 않게 */
