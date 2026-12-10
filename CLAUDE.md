@@ -122,7 +122,10 @@ node node_modules/next/dist/bin/next build --turbopack
 
 **트리거**: 여러 갈래에 걸친 기능 작업은 `studio-harness` 스킬, 검증은 `studio-verify` 스킬. 한 파일만 고치는 작은 수정은 직접 한다.
 
+**후속 확인(사용자 요청 2026-12-09)**: 뒤로 미룬 업데이트·확인(패키지 새 판 · 취약점 · `~/.npmrc` before 날짜 · CDN 주소에 적은 판 · 배포 확인 · 테드에게 물을 것)은 `.claude/followups.json` 에 한 항목으로 넣는다. 세션을 시작하면 훅(`.claude/settings.json` SessionStart → `scripts/followups.mjs --hook`, 네트워크 없음)이 기한이 된 항목만 알리고, `node scripts/followups.mjs` 가 **읽기만** 하며 다시 조사해 「제안할 것」을 낸다. 설치·고치기는 제안까지만 하고 테드가 정한 뒤에 한다. 처리하면 `--checked` · `--done` · `--snooze` 로 표시한다(`studio-followups` 스킬). 마지막 확인 결과 `.claude/followups.local.json` 은 이 PC 에만 두고 커밋하지 않는다.
+
 | 날짜 | 변경 | 대상 | 까닭 |
 |------|------|------|------|
 | 2026-11-13 | 초기 구성 — 에이전트 넷 · 스킬 둘 | `.claude/agents/`(doc-sync-dev · hwpx-dev · calc-flow-dev · studio-qa) · `.claude/skills/`(studio-harness · studio-verify) | 반영 확인 창 · 한글 형식 · 산출 흐름을 함께 만들기 위해 |
 | 2026-12-08 | flexible_insurance 복사·동기화 단계 삭제 | `.claude/skills/`(studio-harness · studio-verify) | 자유설계보험과 독립(사용자 결정) |
+| 2026-12-09 | 후속 확인 장치 추가 | `.claude/followups.json` · `scripts/followups.mjs` · `.claude/skills/studio-followups/` · `.claude/settings.json`(SessionStart 훅) · `tests/followups.test.ts` | 미룬 업데이트를 기한마다 다시 조사해 제안하기 위해(사용자 요청) |

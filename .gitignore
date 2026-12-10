@@ -70,3 +70,6 @@ _workspace/
 
 # 실제 Excel 확인 출력 (tests/calc-xlsx-com.test.ts)
 .xlcom/
+
+# 후속 확인 — 이 PC 의 마지막 확인 결과 (목록 .claude/followups.json 은 커밋)
+.claude/followups.local.json

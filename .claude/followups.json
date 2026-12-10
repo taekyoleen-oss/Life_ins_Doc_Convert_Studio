@@ -1,0 +1,268 @@
+{
+  "about": "후속 확인 목록 — 뒤로 미룬 업데이트·확인. `node scripts/followups.mjs` 가 기한마다 다시 조사하고 「제안할 것」을 알린다(설치·고치기는 테드가 정한 뒤에). 마지막 확인 결과는 .claude/followups.local.json(이 PC 만). 설명: .claude/skills/studio-followups/SKILL.md",
+  "items": [
+    {
+      "id": "next-latest",
+      "title": "Next.js 최신판 · 같은 메이저 새 패치",
+      "kind": "next-latest",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 7,
+      "check": {
+        "packages": [
+          "next",
+          "eslint-config-next"
+        ]
+      },
+      "why": "전역 규칙 — Next.js 는 최신 안정판, 코드 작업을 시작할 때와 배포 전에 확인한다. 2026-12-09 15.5.29 → 16.5.1 로 올렸다(fc3e15f).",
+      "propose": "같은 메이저의 새 패치면 테드에게 알리고 올린 뒤 studio-verify. 새 메이저면 바뀐 점을 정리해 테드에게 결정을 받는다."
+    },
+    {
+      "id": "npm-audit",
+      "title": "npm audit — 새 취약점 찾기",
+      "kind": "npm-audit",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 7,
+      "why": "배포용 취약점 0건을 지킨다(전역 규칙 — 취약한 판으로 배포하지 않는다). 새로 찾은 취약점은 audit-<이름> 항목으로 이 목록에 저절로 더한다.",
+      "propose": "배포용 취약점이 생기면 먼저 알린다. 고친 판이 before 에 막히면 테드에게 묻는다."
+    },
+    {
+      "id": "audit-cross-spawn",
+      "title": "cross-spawn 취약점 (critical, 개발용 — eslint 경유)",
+      "kind": "npm-audit",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 7,
+      "check": {
+        "package": "cross-spawn"
+      },
+      "why": "eslint 9.39.5 가 쓰는 cross-spawn 7.0.6 이 권고 범위 7.0.0 - 7.1.0 안이다(GHSA-ghv9-86vm-4v8m · GHSA-m6qr-m48x-3xhh · GHSA-w3gc-668g-rf8f). 고친 판 7.1.1 은 2026-11-28(UTC — 한국 시각 11-29) 공개라 ~/.npmrc before(2026-11-02)에 막힌다. npm audit 은 fixAvailable: true 라 하지만 before 를 보지 않은 판단이다 — 날짜를 옮긴 뒤 다시 본다. 배포용이 아니다(npm audit --omit=dev 0건).",
+      "propose": "테드가 before 날짜를 옮기거나 이 패키지에만 --before 를 허락하면 npm audit fix --legacy-peer-deps → studio-verify. npm audit 에서 사라지면 저절로 끝난다."
+    },
+    {
+      "id": "npm-before",
+      "title": "~/.npmrc before 날짜가 막는 것",
+      "kind": "npm-before",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 14,
+      "check": {
+        "maxAgeDays": 30
+      },
+      "why": "before 날짜 뒤에 나온 판(보안 고침 포함)은 설치되지 않는다. 날짜는 테드가 정하고 .npmrc 는 Claude 가 고치지 않는다(전역 규칙 — --before 는 Next.js 를 올리는 명령에만).",
+      "propose": "날짜가 30일보다 오래됐거나 막힌 보안 고침이 있으면 테드에게 날짜를 옮길지 묻는다."
+    },
+    {
+      "id": "npm-outdated",
+      "title": "다른 패키지의 새 판 (before 날짜 안)",
+      "kind": "npm-outdated",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 30,
+      "check": {
+        "skip": [
+          "next",
+          "eslint-config-next"
+        ]
+      },
+      "why": "Next.js 말고는 before 날짜 안에서만 올린다(다른 패키지에 --before 를 쓰려면 먼저 묻는다). npm outdated 가 before 를 따른다.",
+      "propose": "범위 안 새 판은 테드에게 알리고 이름을 적은 npm update <이름…> --legacy-peer-deps(이름 없이 돌리면 뺀 next 까지 건드린다) → studio-verify. 새 메이저는 하나씩 바뀐 점을 읽고 묻는다. pdfjs-dist 메이저를 올리면 실제 PDF 시험과 기호 글꼴이 깨지던 문서(docs/설계.md 의 pdf.js 한계)를 다시 읽어 본다."
+    },
+    {
+      "id": "eslint-compiler-rules",
+      "title": "React Compiler 준비 규칙 넷 (지금 경고 20곳)",
+      "kind": "eslint-rules",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 30,
+      "check": {
+        "rules": [
+          "react-hooks/refs",
+          "react-hooks/set-state-in-effect",
+          "react-hooks/immutability",
+          "react-hooks/preserve-manual-memoization"
+        ],
+        "baseline": 20
+      },
+      "why": "Next.js 16 과 함께 들어온 react-hooks 7 의 규칙 넷을 2026-12-09 경고로 낮췄다(eslint.config.mjs COMPILER_RULES · CLAUDE.md 함정 10). React Compiler 는 꺼져 있다(next.config 없음).",
+      "propose": "React Compiler 를 켜거나 경고가 0 이 되면 error 로 올린다. 경고가 늘면 새로 생긴 곳부터 고치자고 제안한다."
+    },
+    {
+      "id": "katex-css-pin",
+      "title": "HTML 내보내기의 KaTeX CSS 판 ↔ 설치한 katex",
+      "kind": "pin",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 30,
+      "check": {
+        "file": "lib/export.ts",
+        "pattern": "katex@(\\d+\\.\\d+\\.\\d+)/",
+        "package": "katex",
+        "against": "installed"
+      },
+      "why": "HTML 내보내기(?all 에서만 보임)는 CDN 의 KaTeX CSS 를 쓰는데 그 판이 글자로 적혀 있다. 2026-12-09 에 CSS 0.18.4 · 설치 0.18.7 로 이미 어긋나 있다(앱 화면은 node_modules 의 CSS 라 영향 없음).",
+      "propose": "주소를 katex.version 으로 만들게 한 줄 고치면(lib/export.ts 는 이미 katex 를 가져온다) 이 항목이 필요 없어진다 — 테드에게 묻고, 고친 뒤 --done katex-css-pin."
+    },
+    {
+      "id": "pyodide-cdn",
+      "title": "Pyodide CDN 판 (파이썬 창 — npm 이 보지 못한다)",
+      "kind": "pin",
+      "status": "open",
+      "added": "2026-12-09",
+      "everyDays": 180,
+      "check": {
+        "file": "components/PythonPanel.tsx",
+        "pattern": "pyodide/v(\\d+\\.\\d+\\.\\d+)/",
+        "package": "pyodide",
+        "against": "latest"
+      },
+      "why": "파이썬 창은 jsdelivr 에서 Pyodide 를 받는다(components/PythonPanel.tsx PYODIDE_URL). package.json 에 없어 npm outdated · audit 이 보지 못한다. 오래 두면 CDN 에서 내려가거나 보안 고침이 빠질 수 있다.",
+      "propose": "갓 나온 판은 피하고(before 정책의 취지) 올릴지 테드에게 묻는다. 같은 줄의 최신 패치(npm dist-tags 의 stable-0.27 같은 꼬리표 — 같은 파이썬)부터 본다. 0.29 다음부터 판 번호가 파이썬 판을 따른다(314.x = Python 3.14 — CDN 의 pyodide-lock.json 의 info.python 으로 확인) — 줄을 넘기면 파이썬 판이 바뀌므로 바뀐 점을 읽는다. 올리면 e2e 의 파이썬 일괄 산출(▶ 차례로 실행 — 네트워크)로 확인한다."
+    },
+    {
+      "id": "deploy-check",
+      "title": "Vercel 배포 확인 — fc3e15f (Next.js 16.5.1)",
+      "kind": "claude",
+      "status": "done",
+      "once": true,
+      "added": "2026-12-09",
+      "why": "전역 규칙 — 배포 전에 Next.js 판·취약점을 확인하고 취약한 판으로는 배포하지 않는다. main 에 올린 fc3e15f 가 Vercel 에서 잘 빌드됐는지 아직 보지 않았다.",
+      "how": "Vercel MCP 로 팀·프로젝트를 찾아(list_teams · list_projects — 짐작하지 않는다) list_deployments 에서 fc3e15f 가 READY 인지 본다. 실패면 빌드 로그를 읽고 알린다. 운영 주소 https://lifeinsdocconvertstudio.vercel.app 가 열리는지도. 볼 수 없으면 테드에게 묻는다. 끝나면 --done deploy-check \"<결과>\".",
+      "closed": "2026-12-09",
+      "closedNote": "운영 주소 HTTP 200 · fc3e15f 의 새 머리(head-core · data-tip 52곳 · 더 보기 · ＝ 보험료 계산)가 보여 배포됨을 확인. 배포 기록은 못 봄(Vercel MCP 팀 권한 없음 · GitHub API 연결 안 됨)"
+    },
+    {
+      "id": "readme-screens",
+      "title": "README · 소개 자료의 화면 설명을 지금 화면으로",
+      "kind": "claude",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-16",
+      "why": "2026-12-08 화면 단순화 뒤에도 README 에 옛 화면이 남아 있다 — [설정 ▾] · [산출 흐름] · [패키지 → 패키지로 저장] · [열기] · .xlsx 내려받기 · 표준 산출방법서 v5. 지금은 [더 보기 ▾] · [＝ 보험료 계산] · [불러오기] · [내보내기 ▾] · .xlsm/.zip · v8 이다(CLAUDE.md 화면 단순화 절).",
+      "how": "README.md · docs/소개/ 를 CLAUDE.md 와 견주어 고칠 안을 만들어 테드에게 보이고, 좋다고 하면 고친다. 화면 그림(docs/screens)은 사람이 다시 찍는다. 끝나면 --done readme-screens."
+    },
+    {
+      "id": "legacy-peer-deps",
+      "title": "--legacy-peer-deps 우회가 아직 필요한지",
+      "kind": "claude",
+      "status": "open",
+      "added": "2026-12-09",
+      "after": "2026-12-23",
+      "everyDays": 180,
+      "why": "npm 10 의 peer 계산 오류(edgesOut) 때문에 설치할 때마다 --legacy-peer-deps 를 쓴다(CLAUDE.md 함정 1). Next.js 를 16 으로 올린 뒤 아직 필요한지 보지 않았다.",
+      "how": "플래그 없이 `npm install --dry-run`(설치하지 않음)을 돌려 edgesOut 오류가 나는지 본다. 사라졌으면 CLAUDE.md 함정 1 · README · followups.mjs 제안 명령에서 뺄지 테드에게 묻는다. --checked legacy-peer-deps \"<결과>\"."
+    },
+    {
+      "id": "claude-model-ids",
+      "title": "그림으로 읽기의 Claude 모델 · 베타 헤더 · 가격 주석",
+      "kind": "claude",
+      "status": "open",
+      "added": "2026-12-09",
+      "after": "2026-12-23",
+      "everyDays": 90,
+      "why": "코드에 밖에서 바뀌는 값이 글자로 있다 — lib/vision-client.ts VISION_MODEL(claude-opus-5) · 베타 헤더(server-side-fallback-2026-07-01) · lib/methoddoc/vision.ts 의 PRICE 상수와 그 주석 · scripts/e2e.cjs 의 단언. 2026-12-09 에 더 새 모델(Claude Opus 5.5 · Fable 5.2)이 있다. 모델 은퇴 · 베타 종료 · 가격 변경은 저장소 밖에서 일어난다. 기능은 당분간 쓰지 않는다(CLAUDE.md 공유 화면).",
+      "how": "claude-api 스킬로 지금 모델 목록 · 은퇴 일정 · 베타 · 가격을 확인하고 위 네 곳과 견준다. 바꿀 안을 테드에게 보인다(바꾸면 네 곳을 함께 — e2e 단언 포함). 실제 API 호출(비용)은 테드의 키 · 허락 없이 하지 않는다. --checked claude-model-ids \"<결과>\"."
+    },
+    {
+      "id": "excel-m365-regression",
+      "title": "Microsoft 365 Excel 로 .xlsm 수식 · VBA 다시 대조",
+      "kind": "claude",
+      "status": "open",
+      "added": "2026-12-09",
+      "after": "2027-03-08",
+      "everyDays": 90,
+      "why": "XLSX_COM=1 일 때만 도는 확인이라 평소 vitest 에서는 건너뛴다. 2026-12-08 에 일곱 샘플 32 계약이 같았다. calc-xlsx.ts · calc-xlsx-grid.ts · calc-vba.ts · vba-project.ts 를 고치면 기한 전이라도 다시 돌린다.",
+      "how": "`XLSX_COM=1 node node_modules/vitest/vitest.mjs run tests/calc-xlsx-com.test.ts` → `powershell -ExecutionPolicy Bypass -File scripts/check-calc-xlsx-follow.ps1 -Jobs .xlcom/jobs.tsv -OutDir .xlcom/xl -Vba` → `node scripts/check-calc-xlsx-follow.cjs .xlcom/xl`(어긋나면 종료 코드 1). AccessVBOM 은 건드리지 않는다. --checked excel-m365-regression \"<결과>\"."
+    },
+    {
+      "id": "node22-eol",
+      "title": "Node.js 22 지원 종료 전에 24 LTS 로 (이 PC · Vercel)",
+      "kind": "claude",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2027-02-01",
+      "why": "이 PC 는 Node 22.20.0 · @types/node ^22 이고 vercel.json 에 Node 판이 없다(Vercel 프로젝트 설정이 정한다). Node 22 지원 종료는 2027-04-30 으로 알고 있다(확인할 때 nodejs.org 에서 다시 본다).",
+      "how": "nodejs.org 일정과 Vercel 프로젝트의 Node 판(Vercel MCP — 팀 · 프로젝트를 찾아서, 짐작하지 않는다)을 보고 24 LTS 로 옮길 안(이 PC Node · Vercel 설정 · @types/node)을 테드에게 제안한다. 설치 · 설정 변경은 테드가 정한 뒤에, 옮기면 studio-verify 전부(파이썬 · cscript · e2e 포함)."
+    },
+    {
+      "id": "real-pdf-folder",
+      "title": "실제 산출방법서 시험 폴더가 이 PC 에 없어 시험 22개를 건너뜀",
+      "kind": "ask",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-16",
+      "why": "tests/pdf-real.test.ts · parse · pdf · core 시험의 실제 문서 부분은 OneDrive 의 실제 산출방법서 폴더(tests/pdf-real.test.ts 의 ROOT)가 있을 때만 돈다. 2026-12-09 에 그 폴더가 없어 22개를 건너뛰었다(실패로 보이지 않는다). e2e 도 samples/02 로 대신한다.",
+      "how": "테드에게 폴더를 옮겼는지 · OneDrive 동기화를 껐는지 묻는다. 옮겼으면 새 경로로 pdf-real · core 의 ROOT 와 parse · pdf 의 DOCS 를 함께 고치고(회사 이름 · 경로를 다른 곳에 퍼뜨리지 않는다) 실제 PDF 시험을 돌려 건너뜀이 0 인지 본다. 일부러 뺐으면 --done real-pdf-folder \"폴더 없음 — 건너뜀 그대로\"."
+    },
+    {
+      "id": "app-link-map-decision",
+      "title": "docs/app-link-map.html (추적하지 않는 옛 연동 지도) 지울지",
+      "kind": "ask",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-16",
+      "why": "자유설계보험과 떼어 낸 뒤(2026-12-08) 남은 옛 Studio ↔ 자유설계보험 지도다. git 에 올라가 있지 않다.",
+      "how": "테드에게 지울지 남길지 묻는다. 지우라고 하면 지우고 --done, 남기라고 하면 --done app-link-map-decision \"남김\"."
+    },
+    {
+      "id": "hwpx-hangul-2024",
+      "title": "앱이 낸 .hwpx 를 한글 2024 에서 열기 · 고쳐 되읽기",
+      "kind": "ask",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-16",
+      "why": "2026-11-13 은 열렸고 2026-12-08 은 견본까지 모두 열다가 멈췄다(멈춘 한글 때문으로 보임). 한글에서 손으로 고쳐 저장한 파일을 앱이 되읽는지는 아직 사람이 확인하지 않았다.",
+      "how": "테드에게 — PC 를 다시 켠 뒤(또는 한글을 손으로 열어 멈춘 창을 닫은 뒤) 확인해도 될지 묻는다. 허락받기 전에는 한글을 띄우지 않는다. 바탕화면 스크린숏은 찍지 않는다. 가장 안전한 길은 테드가 samples/11_한글양식_종신보험_산출방법서.hwpx 를 직접 열고, 조금 고쳐 저장한 뒤 앱의 [고친 한글 올리기]로 되읽어 보는 것. 통과하면 lib/settings.ts · README · CLAUDE.md 의 「시험 중」을 뺄지 묻는다."
+    },
+    {
+      "id": "eslintrc-leftover",
+      "title": "쓰지 않는 @eslint/eslintrc 를 package.json 에서 빼기",
+      "kind": "ask",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-23",
+      "why": "Next.js 16 으로 옮기며 FlatCompat 를 뺐다 — 이제 코드에서 @eslint/eslintrc 를 부르는 곳이 없다(package.json devDependencies 에만 남음). eslint 가 따로 쓰므로 빼도 node_modules 에는 남는다.",
+      "how": "테드에게 빼도 될지 묻는다. 좋다고 하면 npm uninstall @eslint/eslintrc --legacy-peer-deps → studio-verify(eslint · build) → --done eslintrc-leftover."
+    },
+    {
+      "id": "excel-older-versions",
+      "title": "Excel 2016 · 2019 에서 .xlsm(수식 · VBA) 확인",
+      "kind": "ask",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-23",
+      "why": "2026-12-08 Microsoft 365 Excel 에서만 확인했다(CLAUDE.md 「엑셀이 「조건」을 따라온다」 — 확인하지 못한 것). Office 2016 · 2019 는 2025-10-14 에 지원이 끝난 것으로 알고 있다(확인할 때 다시 본다).",
+      "how": "테드에게 — 그 판의 Excel 을 쓰는 사람이 있어 확인할지, 지원이 끝난 판이라 확인 대상에서 뺄지 묻는다. 확인하면 그 PC 에서 excel-m365-regression 의 세 명령을 돌린다(차이 0 · VBA 같음). 빼면 --done excel-older-versions \"확인 대상에서 뺌\" 하고 CLAUDE.md 의 「확인하지 못한 것」 줄도 고친다."
+    },
+    {
+      "id": "excel-content-bar",
+      "title": "인터넷에서 받은 .xlsm — 매크로가 막히는지 ([콘텐츠 사용] 띠)",
+      "kind": "ask",
+      "status": "open",
+      "once": true,
+      "added": "2026-12-09",
+      "after": "2026-12-23",
+      "why": "웹에서 받은 파일에는 Windows 가 「인터넷에서 받음」 표시를 달아 Office 가 매크로를 막을 수 있다. 앱의 안내 글([속성] → [차단 해제] → [콘텐츠 사용])이 실제 화면과 맞는지 배포된 앱에서 받은 .xlsm 으로는 아직 확인하지 않았다.",
+      "how": "테드에게 — 배포된 앱에서 .xlsm 을 내려받아 열었을 때 띠가 어떻게 나오는지, 파일 속성 → 차단 해제 뒤 LifeCalc_Run 이 도는지 봐 달라고 한다. 화면이 다르면 lib/methoddoc/calc-vba.ts 의 안내 글을 고치자고 제안한다."
+    },
+    {
+      "id": "private-rate-library",
+      "title": "사내 위험률 모음(private/) 원본이 바뀌었는지",
+      "kind": "ask",
+      "status": "open",
+      "added": "2026-12-09",
+      "after": "2027-03-26",
+      "everyDays": 180,
+      "why": "이 PC 의 private/rate-library.json 은 2026-09-27 에 사내 원본을 한 번 바꾼 것이다(개발 모드에서만 실림). 원본이 바뀌어도 알 수 없다. 외부 반출 금지 — 커밋 · 배포하지 않는다.",
+      "how": "테드에게 원본이 바뀌었는지 묻는다. 바뀌었으면 python scripts/import-rate-library.py \"<원본 경로>\" → tests/rate-library.test.ts. 결과 파일은 커밋하지 않는다. --checked private-rate-library."
+    }
+  ]
+}
